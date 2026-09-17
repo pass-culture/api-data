@@ -21,6 +21,37 @@ PARIS_LATITUDE = 48.8566
 PARIS_LONGITUDE = 2.3522
 
 
+@pytest.mark.asyncio
+async def test_rrf_mix_preserves_order_and_cinema_tracking(
+    db_session, mock_vertex_retrieval, mock_vertex_ranking, mocker
+):
+    reference_offer = await RecommendableOffersFactory.create_async(offer_id="offer-ref", item_id="item-ref")
+    candidate = RecommendableItemFactory.build(item_id="item-1", is_geolocated=False, total_offers=1)
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=[candidate])
+    mock_semantic = mocker.patch(
+        "controllers.pipeline_similar_offer.fetch_semantic_retrieval_predictions_from_vertex",
+        new_callable=mocker.AsyncMock,
+        return_value=VertexPredictionResultFactory.build(predictions=[candidate]),
+    )
+    later = _make_enriched_offer("later", search_group_name="CINEMA")
+    earlier = _make_enriched_offer("earlier", search_group_name="CINEMA")
+    later.item_rank = 2
+    earlier.item_rank = 1
+    mocker.patch(
+        "controllers.pipeline_similar_offer.resolve_closest_venues_from_items",
+        new_callable=mocker.AsyncMock,
+        return_value=[later, earlier],
+    )
+    tracking = mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+
+    response = await generate_similar_offers(db=db_session, offer_id=reference_offer.offer_id, rrf_semantic_mix=True)
+
+    mock_semantic.assert_awaited_once()
+    mock_vertex_ranking[1].assert_not_awaited()
+    assert response.results == ["earlier", "later"]
+    assert tracking.call_args.kwargs["reco_origin"] == "cinema"
+
+
 def _make_enriched_offer(
     offer_id: str,
     search_group_name: str = "LIVRES",

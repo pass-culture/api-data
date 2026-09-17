@@ -46,9 +46,9 @@ class SimilarOfferRetrievalResult:
     Output of the "retrieval" phase (stages 1-3) of the ``generate_similar_offers`` pipeline.
 
     Bundles everything the "finalize" phase (stages 3bis-8, see :func:`finalize_similar_offers`)
-    needs, so the two phases can be run with a gap in between — e.g. to let a
-    higher-priority playlist finish first and provide its ``exclude_item_ids`` before
-    finalizing this one (see ``pipeline_offer_page_playlists.generate_offer_page_playlists``).
+    needs, so the two phases can be run with a gap in between — e.g. to build the
+    ``exclude_item_ids`` of lower-priority playlists from this one's candidate pool before
+    finalizing them (see ``pipeline_offer_page_playlists.generate_offer_page_playlists``).
     """
 
     call_id: str
@@ -300,8 +300,8 @@ async def finalize_similar_offers(
 
     # --- 3bis. Cross-playlist deduplication ---
     # Remove candidates whose item_id was already used by another playlist on the same page
-    # (e.g. the offer_page_playlists pipeline, which generates playlists sequentially and
-    # excludes item_ids already shown in a higher-priority playlist).
+    # (e.g. the offer_page_playlists pipeline, which excludes the item_ids retrieved by
+    # higher-priority playlists on the same page).
     if exclude_item_ids:
         candidate_items_before_dedup = len(unbooked_candidate_items)
         unbooked_candidate_items = [item for item in unbooked_candidate_items if item.item_id not in exclude_item_ids]
