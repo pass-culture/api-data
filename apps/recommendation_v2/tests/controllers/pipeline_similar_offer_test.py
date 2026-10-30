@@ -1,3 +1,6 @@
+from unittest.mock import AsyncMock
+from unittest.mock import MagicMock
+
 import pytest
 
 from controllers.pipeline_similar_offer import SIMILAR_OFFERS_LIST_MAXIMUM_SIZE
@@ -14,6 +17,7 @@ from tests.factories.models import EnrichedUserFactory
 from tests.factories.models import NonRecommendableItemsFactory
 from tests.factories.models import RecommendableOffersFactory
 from tests.factories.schemas import RecommendableItemFactory
+from tests.factories.schemas import UserContextFactory
 from tests.factories.schemas import VertexPredictionResultFactory
 
 
@@ -49,6 +53,60 @@ def _make_enriched_offer(
         booking_number_last_14_days=0,
         booking_number_last_28_days=0,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rrf_semantic_mix", [False, True])
+@pytest.mark.parametrize("deferred", [False, True])
+async def test_tracking_origin_is_preserved_with_deferred_tracking(mocker, rrf_semantic_mix, deferred):
+    db = AsyncMock()
+    db.execute.return_value.scalar_one_or_none = MagicMock(return_value=None)
+    user_context = UserContextFactory.build(is_authenticated=False)
+    mocker.patch("controllers.pipeline_similar_offer.UserContext.build_from_database_record", return_value=user_context)
+    mocker.patch("controllers.pipeline_similar_offer.get_iris_id_from_coordinates", new_callable=AsyncMock)
+    predictions = VertexPredictionResultFactory.build(predictions=[])
+    mocker.patch(
+        "controllers.pipeline_similar_offer.fetch_retrieval_predictions_from_vertex",
+        new_callable=AsyncMock,
+        return_value=predictions,
+    )
+    mocker.patch(
+        "controllers.pipeline_similar_offer.fetch_semantic_retrieval_predictions_from_vertex",
+        new_callable=AsyncMock,
+        return_value=predictions,
+    )
+    offer = _make_enriched_offer("offer-1")
+    mocker.patch(
+        "controllers.pipeline_similar_offer.resolve_closest_venues_from_items",
+        new_callable=AsyncMock,
+        return_value=[offer],
+    )
+    mocker.patch(
+        "controllers.pipeline_similar_offer.rank_and_sort_offers_with_vertex",
+        new_callable=AsyncMock,
+        return_value=[offer],
+    )
+    mocker.patch("controllers.pipeline_similar_offer.apply_offer_diversification", return_value=[offer])
+    log = mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+    tracking_sink = [] if deferred else None
+
+    response = await generate_similar_offers(
+        db=db, offer_id="ref", rrf_semantic_mix=rrf_semantic_mix, deferred_tracking_sink=tracking_sink
+    )
+
+    expected_origin = "cinema" if rrf_semantic_mix else "similar_offer"
+    assert response.params.reco_origin == "similar_offer"
+    assert response.results == ["offer-1"]
+    if deferred:
+        log.assert_not_called()
+        assert tracking_sink is not None
+        assert len(tracking_sink) == 1
+        assert tracking_sink[0].reco_origin == expected_origin
+        assert tracking_sink[0].final_playlist == [offer]
+    else:
+        log.assert_called_once()
+        assert log.call_args.kwargs["reco_origin"] == expected_origin
+        assert log.call_args.kwargs["final_playlist"] == [offer]
 
 
 @pytest.mark.asyncio
