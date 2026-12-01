@@ -45,6 +45,7 @@ class PlaylistRequestParams(BaseModel):
 
     # --- QPI (Quiz de Préférences Initial) Filters ---
     qpi_answers: list[dict[str, str | list[str]]] | None = None
+    qpi_gtl_labels: list[dict[str, str | list[str]]] | None = None
 
 
 class RecommendationMetadata(BaseModel):

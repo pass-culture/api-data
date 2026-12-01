@@ -7,7 +7,7 @@ from core.diversification import apply_offer_diversification
 from core.geo import get_iris_id_from_coordinates
 from core.geo import resolve_effective_geolocation
 from core.offer_resolution import resolve_closest_venues_from_items
-from core.qpi import resolve_gtl_labels_from_backend_names
+from core.qpi import resolve_qpi_gtl_labels
 from core.ranking import rank_and_sort_offers_with_vertex
 from core.retrieval import build_all_playlist_recommendation_retrieval_payloads
 from core.retrieval import fetch_all_playlist_recommendation_retrieval_predictions_from_vertex
@@ -21,7 +21,6 @@ from schemas.playlist_recommendation import RecommendationMetadata
 from schemas.playlist_recommendation import RecommendationResponse
 from services.logger import call_id_context
 from services.logger import logger
-from utils.qpi_record import QPI_RECORD,GTL_LABELS
 
 PLAYLIST_RECOMMENDATION_MAXIMUM_SIZE = 20
 
@@ -78,28 +77,15 @@ async def generate_playlist_recommendations(
         geolocation_source=geolocation_source,
     )
     if params.is_qpi:
-        qpi_record = params.qpi_answers or QPI_RECORD
-        if qpi_record==QPI_RECORD:
-            logger.info(
-                "No QPI answers provided by the client; using default QPI record.",
-                extra={"user_id": user_id, "qpi_record": qpi_record},
-            )
-        backend_names = [
-            answer_id
-            for record in qpi_record
-            if record["question_id"] in ("MUSIQUES", "LIVRES")
-            for answer_id in record["answer_ids"]
-        ]
-        params.gtl_labels = await resolve_gtl_labels_from_backend_names(db, backend_names or [])
+        params.qpi_gtl_labels = await resolve_qpi_gtl_labels(db, user_id, params.qpi_answers)
         logger.info(
-            "🧩 QPI context resolved into Titelive GTL labels.",
-            extra={
-                "user_id": user_id,
-                "qpi_record": qpi_record,
-                "backend_names": backend_names,
-                "gtl_labels": params.gtl_labels,
-            },
-        )
+                "🧩 QPI context resolved into QPI GTL labels.",
+                extra={
+                    "user_id": user_id,
+                    "qpi_record": params.qpi_answers,
+                    "qpi_gtl_labels": params.qpi_gtl_labels,
+                },
+            )
     logger.info(
         "🚀 Starting playlist_recommendation pipeline.",
         extra={
@@ -196,10 +182,10 @@ async def generate_playlist_recommendations(
     # --- 6. Logging & Formatting Phase ---
     if user_context.user_id == UNAUTHENTICATED_USER_ID:
         recommendation_origin = "unknown"
-    elif user_context.is_cold_start:
-        recommendation_origin = "cold_start"
     elif params.is_qpi:
         recommendation_origin = "qpi"
+    elif user_context.is_cold_start:
+        recommendation_origin = "cold_start"
     else:
         recommendation_origin = "algo"
     # recommendation_origin = "cold_start" if user_context.is_cold_start else "algo"

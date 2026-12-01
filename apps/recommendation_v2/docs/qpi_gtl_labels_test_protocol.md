@@ -4,17 +4,20 @@ Ce document décrit comment reproduire en local le test de bout en bout de la fo
 "QPI (Quiz de Préférences Initial) → résolution des GTL labels" dans le pipeline
 `generate_playlist_recommendations` (`recommendation_v2`).
 
-## Pré-requis
+Pour le socle commun (lancer les APIs, obtenir un utilisateur de test, s'authentifier,
+Swagger...), voir [`backend_testing_guide.md`](./backend_testing_guide.md). Ce document ne
+couvre que ce qui est spécifique au QPI.
 
-- `pass-culture-main/api` démarré en local (Flask, `command python src/pcapi/app.py`), port `5001`.
-- `api-data/apps/recommendation_v2` démarré en local (FastAPI), port `8801`
-  (voir `RECOMMENDATION_API_URL` dans `pass-culture-main/api/.env.local.secret`).
-- Connexion DB applicative locale opérationnelle (`pass-culture-main/api`, ports 5434/5433).
+## Pré-requis additionnels
+
+En plus du socle commun décrit dans
+[`backend_testing_guide.md`](./backend_testing_guide.md#1-pré-requis) :
+
 - Connexion DB recommendation_v2 (remote/staging via tunnel SSH, port 3307) si vous voulez
-  tester l'appel HTTP complet.
+  tester l'appel HTTP complet (voir `RECOMMENDATION_API_URL` dans
+  `pass-culture-main/api/.env.local.secret`).
 
 ## 1. Seeder un utilisateur de test avec des réponses QPI réelles
-
 
 ```bash
 cd pass-culture-main/api
@@ -46,11 +49,8 @@ exit()
 EOF
 ```
 
-Le mot de passe par défaut des factories de test est `settings.TEST_DEFAULT_PASSWORD`
-(actuellement `user@AZERTY123`).
-
-**Utilisateur de test déjà seedé localement (reproductible tant que la DB locale n'est pas
-réinitialisée) :**
+**Utilisateur de test déjà seedé localement avec des réponses QPI (reproductible tant que la
+DB locale n'est pas réinitialisée) :**
 
 | Email | Password | User ID |
 |---|---|---|
@@ -62,6 +62,10 @@ Réponses actuellement seedées pour cet utilisateur (basées sur un enregistrem
 {'answer_ids': ['PHILOSOPHIE', 'SOCIETE', 'ROMANS'], 'question_id': 'LIVRES'}
 {'answer_ids': ['METAL', 'FILMS', 'CLASSIQUE', 'RAP'], 'question_id': 'MUSIQUES'}
 ```
+
+Si la DB a été réinitialisée, se référer à
+[`backend_testing_guide.md`](./backend_testing_guide.md#3-obtenir-un-utilisateur-de-test) pour
+recréer l'utilisateur, puis relancer le script ci-dessus pour lui associer des réponses QPI.
 
 ### Vérifier les surveys existants / filtrer sur MUSIQUES-LIVRES
 
@@ -81,24 +85,13 @@ exit()
 EOF
 ```
 
-## 2. Obtenir un access token JWT
+## 2. Tester l'endpoint playlist avec `isQpi: true`
+
+Obtenir un access token JWT comme décrit dans
+[`backend_testing_guide.md`](./backend_testing_guide.md#4-obtenir-un-access-token-jwt), puis :
 
 ```bash
-curl -s -X POST http://localhost:5001/native/v1/signin \
-  -H "Content-Type: application/json" \
-  -d '{"identifier": "qpi_test4@example.com", "password": "user@AZERTY123"}' \
-  | python3 -m json.tool
-```
-
-Récupérer le champ `accessToken` de la réponse (durée de vie courte, ~15 min — regénérer
-si le test échoue avec un 401).
-
-## 3. Tester l'endpoint playlist avec `isQpi: true`
-
-Via `curl` :
-
-```bash
-TOKEN="<accessToken obtenu à l'étape 2>"
+TOKEN="<accessToken obtenu à l'étape précédente>"
 
 curl -s -X POST "http://localhost:5001/native/v1/recommendation/playlist" \
   -H "Authorization: Bearer $TOKEN" \
@@ -106,9 +99,11 @@ curl -s -X POST "http://localhost:5001/native/v1/recommendation/playlist" \
   -d '{"isQpi": true}' | python3 -m json.tool
 ```
 
-Via Swagger (`/native/v1/` docs) :
-1. Cliquer sur **Authorize**, entrer `Bearer <accessToken>`.
-2. Appeler `POST /native/v1/recommendation/playlist` avec le body `{"isQpi": true}`.
+Vous pouvez aussi passer par le Swagger de pass-culture-main — voir
+[`backend_testing_guide.md`](./backend_testing_guide.md#7-appeler-les-routes-depuis-le-swagger-de-pass-culture-main),
+ou par l'UI Streamlit — voir
+[`backend_testing_guide.md`](./backend_testing_guide.md#9-tester-depuis-lui-streamlit-sans-curl-ni-swagger)
+(préréglage "Playlist recommandation — isQpi=true").
 
 ### Vérifier les logs
 
@@ -119,4 +114,5 @@ Via Swagger (`/native/v1/` docs) :
     aplatis en une liste de strings (pas de liste de listes).
   - `gtl_labels` : les labels GTL Titelive résolus (non vide si `backend_names` contient
     des valeurs connues dans `qpi_gtl_mapping_mv`).
+
 

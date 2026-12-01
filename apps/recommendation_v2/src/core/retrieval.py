@@ -95,8 +95,7 @@ def _build_playlist_recommendation_search_filters(
         "categories": "category",
         "subcategories": "subcategory_id",
         "search_group_names": "search_group_name",
-        "gtl_id": "gtl_id",
-        "gtl_labels":"gtl_l2",
+        "qpi_gtl_labels":"gtl_l2",
     }
     for param_field, vertex_field in list_mappings.items():
         values = getattr(params, param_field)
@@ -255,7 +254,7 @@ def _build_qpi_retrieval_payload(
         "🧩 Building QPI retrieval payload.",
         extra={
             "user_id": user_context.user_id,
-            "gtl_labels": params.gtl_labels,
+            "qpi_gtl_labels": params.qpi_gtl_labels,
         },
     )
     return {
