@@ -97,6 +97,21 @@ async def generate_playlist_recommendations(
             "bookings_count": user_context.bookings_count,
         },
     )
+    if not user_context.is_authenticated and not user_context.is_geolocated:
+        logger.debug(
+            "⏭️ Skipping recommendation pipeline: user is neither authenticated nor geolocated.",
+            extra={"user_id": user_id},
+        )
+        return RecommendationResponse(
+            playlist_recommended_offers=[],
+            params=RecommendationMetadata(
+                reco_origin="unknown",
+                model_origin=settings.PLAYLIST_RECOMMENDATION_MODEL_CONTEXT,
+                call_id=call_id,
+                ab_test=settings.AB_TEST_VARIANT_LABEL,
+            ),
+            from_cache=False,
+        )
 
     # --- 2. Retrieval Phase ---
     qpi_answer_by_item_id: dict[str, str] = {}
