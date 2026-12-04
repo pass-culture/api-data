@@ -1,15 +1,18 @@
+import asyncio
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
+from connectors.vertex_api import VertexPredictionResult
 from controllers.pipeline_playlist_recommendation import generate_playlist_recommendations
 from core.diversification import apply_offer_diversification
 from core.geo import get_iris_id_from_coordinates
 from core.geo import resolve_effective_geolocation
 from core.offer_resolution import resolve_closest_venues_from_items
 from core.ranking import rank_and_sort_offers_with_vertex
+from core.ranking import reciprocal_rank_fusion
 from core.retrieval import SEMANTIC_RETRIEVAL_SIZE
 from core.retrieval import build_similar_offer_retrieval_payload
 from core.retrieval import fetch_graph_predictions_from_vertex
@@ -45,6 +48,8 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     search_group_names: list[SearchGroupNameEnum] | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
+    *,
+    rrf_semantic_mix: bool = False,
 ) -> SimilarOfferResponse:
     """
     Orchestrates the pipeline to generate a list of offers similar to a given offer.
@@ -163,7 +168,34 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
         subcategories=subcategories,
         search_group_names=search_group_names,
     )
-    if retrieval_model == SimilarOfferModelChoices.graph:
+    if rrf_semantic_mix:
+        semantic_payload = build_similar_offer_retrieval_payload(
+            user_context=user_context,
+            call_id=call_id,
+            item_id=reference_item_id,
+            categories=categories,
+            subcategories=subcategories,
+            search_group_names=search_group_names,
+        )
+        semantic_payload["size"] = SEMANTIC_RETRIEVAL_SIZE
+        coreservation_predictions, semantic_predictions = await asyncio.gather(
+            fetch_retrieval_predictions_from_vertex(prediction_payload=retrieval_payload),
+            fetch_semantic_retrieval_predictions_from_vertex(prediction_payload=semantic_payload),
+        )
+
+        fused_items = reciprocal_rank_fusion(
+            semantic_items=semantic_predictions.predictions,
+            recommendation_items=coreservation_predictions.predictions,
+            semantic_weight=1.5,
+            recommendation_weight=1.0,
+        )
+        both_sources_failed = coreservation_predictions.status == "error" and semantic_predictions.status == "error"
+        vertex_raw_predictions = VertexPredictionResult(
+            status="error" if both_sources_failed else "success",
+            predictions=fused_items,
+        )
+
+    elif retrieval_model == SimilarOfferModelChoices.graph:
         vertex_raw_predictions = await fetch_graph_predictions_from_vertex(prediction_payload=retrieval_payload)
     elif retrieval_model == SimilarOfferModelChoices.semantic:
         retrieval_payload["size"] = SEMANTIC_RETRIEVAL_SIZE
@@ -212,7 +244,12 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
 
     # --- 5. Ranking Phase ---
     # Re-order the filtered offers using a dedicated scoring model
-    ranked_offers = await rank_and_sort_offers_with_vertex(resolved_offers, user_context)
+    if rrf_semantic_mix:
+        ranked_offers = sorted(
+            resolved_offers, key=lambda offer: offer.item_rank if offer.item_rank is not None else float("inf")
+        )
+    else:
+        ranked_offers = await rank_and_sort_offers_with_vertex(resolved_offers, user_context)
 
     logger.info(
         "🏆 Offers ranked by Vertex AI scoring model.",
@@ -305,12 +342,19 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     recommendation_origin = retrieval_model_to_recommendation_origin[retrieval_model]
     model_description = retrieval_model_to_model_description[retrieval_model]
 
+    # For the RRF mix, the final order (item_rank/item_score) is determined by reciprocal_rank_fusion,
+    # not by the ranking model (Vertex ranking is skipped). These rows must therefore not be used as training
+    # data for the ranking model: ml_reco__ranking_endpoint_training excludes
+    # reco_origin_request_type = "cinema", so the tracked reco_origin is forced to "cinema".
+    # The API response keeps the real recommendation_origin.
+    tracking_reco_origin = "cinema" if rrf_semantic_mix else recommendation_origin
+
     log_past_offer_context_to_sink(
         user_context=user_context,
         final_playlist=final_similar_offers,
         params=None,
         call_id=call_id,
-        reco_origin=recommendation_origin,
+        reco_origin=tracking_reco_origin,
         context_name="similar_offer",
         model_description=model_description,
         input_offer_id=offer_id,
