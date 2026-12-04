@@ -28,8 +28,8 @@ class AnalyticsPlaylistTypeEnum(StrEnum):
             "two tower" (coreservation) model.
         SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF: Same-category playlist built by mixing the
             "two tower" (coreservation) and semantic retrievals, ranked with RRF.
-            Only used by the CINEMA A/B test variant (see the ``HACK for AB testing``
-            block in ``controllers/pipeline_offer_page_playlists.py``).
+            Only used by the CINEMA section in the RRF mix (see the relevant
+            block in ``controllers/pipeline_offer_page_playlists.py`` for details).
     """
 
     SAME_CATEGORY_TWO_TOWER = "sameCategorySimilarOffersTwoTower"

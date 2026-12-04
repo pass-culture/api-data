@@ -48,12 +48,8 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     search_group_names: list[SearchGroupNameEnum] | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
-    # --- HACK for AB testing ---
-    # When True, retrieval = coreservation + semantic fused by RRF, and the Vertex ranking model is skipped.
-    # See the HACK blocks in the retrieval and ranking phases below.
     *,
     rrf_semantic_mix: bool = False,
-    # --- End of HACK for AB testing ---
 ) -> SimilarOfferResponse:
     """
     Orchestrates the pipeline to generate a list of offers similar to a given offer.
@@ -173,18 +169,6 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
         search_group_names=search_group_names,
     )
     if rrf_semantic_mix:
-        # --- HACK for AB testing ---
-        # Context: AB test on the offer page 1st playlist of CINEMA (see generate_offer_page_playlists).
-        # The variant retrieves candidates from TWO sources in parallel and fuses them with
-        # core.ranking.reciprocal_rank_fusion (item level, k=DEFAULT_K, weighted: semantic 1.5 / coreservation 1.0):
-        #   - coreservation (two tower) similar-item retrieval
-        #   - semantic retrieval (same filters as the coreservation payload, but with its own size
-        #     SEMANTIC_RETRIEVAL_SIZE, as for the semantic model)
-        # Trigger condition: rrf_semantic_mix=True (only set for the 1st playlist of CINEMA offer pages).
-        # The fused item_rank/item_score replace the retrieval ones; the filtering and resolution
-        # phases are unchanged, and the Vertex ranking phase is skipped to preserve the RRF order.
-        # If one source fails, the other one is used alone; the retrieval is considered failed
-        # only if both sources fail.
         semantic_payload = build_similar_offer_retrieval_payload(
             user_context=user_context,
             call_id=call_id,
@@ -210,18 +194,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
             status="error" if both_sources_failed else "success",
             predictions=fused_items,
         )
-        logger.debug(
-            "⚠️ 🧪 [A/B TEST] AB test hack triggered: => coreservation + semantic candidates fused by RRF.",
-            extra={
-                "call_id": call_id,
-                "coreservation_count": len(coreservation_predictions.predictions),
-                "semantic_count": len(semantic_predictions.predictions),
-                "fused_count": len(fused_items),
-                "coreservation_status": coreservation_predictions.status,
-                "semantic_status": semantic_predictions.status,
-            },
-        )
-        # --- End of HACK for AB testing ---
+
     elif retrieval_model == SimilarOfferModelChoices.graph:
         vertex_raw_predictions = await fetch_graph_predictions_from_vertex(prediction_payload=retrieval_payload)
     elif retrieval_model == SimilarOfferModelChoices.semantic:
@@ -271,15 +244,10 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
 
     # --- 5. Ranking Phase ---
     # Re-order the filtered offers using a dedicated scoring model
-    # --- HACK for AB testing ---
-    # For the RRF mix variant, the Vertex ranking model is skipped: the order must be the RRF order
-    # (item_rank overwritten by reciprocal_rank_fusion). Same fallback ordering as in
-    # rank_and_sort_offers_with_vertex when the model returns nothing.
     if rrf_semantic_mix:
         ranked_offers = sorted(
             resolved_offers, key=lambda offer: offer.item_rank if offer.item_rank is not None else float("inf")
         )
-    # --- End of HACK for AB testing ---
     else:
         ranked_offers = await rank_and_sort_offers_with_vertex(resolved_offers, user_context)
 
@@ -374,14 +342,12 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     recommendation_origin = retrieval_model_to_recommendation_origin[retrieval_model]
     model_description = retrieval_model_to_model_description[retrieval_model]
 
-    # --- HACK for AB testing ---
-    # For the RRF mix variant, the final order (item_rank/item_score) is determined by reciprocal_rank_fusion,
+    # For the RRF mix, the final order (item_rank/item_score) is determined by reciprocal_rank_fusion,
     # not by the ranking model (Vertex ranking is skipped). These rows must therefore not be used as training
     # data for the ranking model: ml_reco__ranking_endpoint_training excludes
     # reco_origin_request_type = "cinema", so the tracked reco_origin is forced to "cinema".
     # The API response keeps the real recommendation_origin.
     tracking_reco_origin = "cinema" if rrf_semantic_mix else recommendation_origin
-    # --- End of HACK for AB testing ---
 
     log_past_offer_context_to_sink(
         user_context=user_context,

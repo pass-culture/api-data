@@ -25,10 +25,9 @@ One same-type playlist and one cross-type playlist:
 | 1 | "Les fans aiment aussi" | Coreservation | Same category | `sameCategorySimilarOffersTwoTower` |
 | 2 | "Ça peut aussi te plaire" | Coreservation | All other categories | `otherCategoriesSimilarOffersTwoTower` |
 
-> 🧪 **A/B test in progress (CINEMA only)**: for `CINEMA` offers, the 1st playlist ("Les fans aiment aussi") is
-> the A/B test target. The baseline uses the coreservation model only; the variant mixes coreservation +
+> 🧪 **CINEMA only**: for `CINEMA` offers, the 1st playlist ("Les fans aiment aussi").
 > semantic retrievals ranked with RRF and carries the analytics type
-> `sameCategorySimilarOffersTwoTowerSemanticRrf`. See `docs/ab_testing.md`.
+> `sameCategorySimilarOffersTwoTowerSemanticRrf`.
 
 ## Legacy analytics mapping (`analytics_playlist_type`)
 
