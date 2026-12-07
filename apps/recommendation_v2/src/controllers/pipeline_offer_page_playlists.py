@@ -87,10 +87,17 @@ def build_similar_offer_playlist_configs(offer_search_group: SearchGroupNameEnum
     cross_type_search_groups = [
         search_group for search_group in ALL_SEARCH_GROUPS if search_group != offer_search_group
     ]
+
+    same_type_analytics_playlist_type = (
+        AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
+        if offer_search_group == SearchGroupNameEnum.CINEMA
+        else AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER
+    )
+
     return [
         SimilarOfferPlaylistConfig(
             title=OfferPlaylistTitleEnum.LES_FANS_AIMENT_AUSSI,
-            analytics_playlist_type=AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER,
+            analytics_playlist_type=same_type_analytics_playlist_type,
             retrieval_model=SimilarOfferModelChoices.coreservation,
             search_group_names=[offer_search_group],
         ),
@@ -109,6 +116,8 @@ async def _generate_single_similar_offer_playlist(
     user_id: str | None,
     latitude: float | None,
     longitude: float | None,
+    *,
+    rrf_semantic_mix: bool = False,
 ) -> OfferPlaylistItem:
     """
     Run the ``generate_similar_offers`` pipeline for a single playlist config.
@@ -139,6 +148,7 @@ async def _generate_single_similar_offer_playlist(
             search_group_names=playlist_config.search_group_names,
             latitude=latitude,
             longitude=longitude,
+            rrf_semantic_mix=rrf_semantic_mix,
         )
 
     return OfferPlaylistItem(
@@ -215,18 +225,24 @@ async def generate_offer_page_playlists(
         },
     )
 
-    playlist_items = await asyncio.gather(
-        *[
+    playlist_generation_tasks = []
+    for playlist_config in similar_offer_playlist_configs:
+        rrf_semantic_mix = (
+            playlist_config.analytics_playlist_type == AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
+        )
+
+        playlist_generation_tasks.append(
             _generate_single_similar_offer_playlist(
                 playlist_config=playlist_config,
                 offer_id=offer_id,
                 user_id=user_id,
                 latitude=latitude,
                 longitude=longitude,
+                rrf_semantic_mix=rrf_semantic_mix,
             )
-            for playlist_config in similar_offer_playlist_configs
-        ]
-    )
+        )
+
+    playlist_items = await asyncio.gather(*playlist_generation_tasks)
 
     logger.info(
         "✅ offer_page_playlists pipeline completed.",
