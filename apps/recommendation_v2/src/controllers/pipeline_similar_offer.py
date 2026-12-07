@@ -19,6 +19,7 @@ from core.retrieval import fetch_graph_predictions_from_vertex
 from core.retrieval import fetch_retrieval_predictions_from_vertex
 from core.retrieval import fetch_semantic_retrieval_predictions_from_vertex
 from core.retrieval import filter_out_already_booked_items
+from core.tracking import DeferredTrackingContext
 from core.tracking import log_past_offer_context_to_sink
 from core.user_context import UNAUTHENTICATED_USER_ID
 from core.user_context import UserContext
@@ -38,7 +39,7 @@ from services.logger import logger
 SIMILAR_OFFERS_LIST_MAXIMUM_SIZE = 20
 
 
-async def generate_similar_offers(  # noqa: PLR0913, PLR0915
+async def generate_similar_offers(  # noqa: PLR0912, PLR0913, PLR0915
     db: AsyncSession,
     offer_id: str,
     retrieval_model: SimilarOfferModelChoices = SimilarOfferModelChoices.coreservation,
@@ -50,6 +51,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     longitude: float | None = None,
     *,
     rrf_semantic_mix: bool = False,
+    deferred_tracking_sink: list[DeferredTrackingContext] | None = None,
 ) -> SimilarOfferResponse:
     """
     Orchestrates the pipeline to generate a list of offers similar to a given offer.
@@ -306,6 +308,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
             latitude=user_context.latitude,
             longitude=user_context.longitude,
             params=fallback_params,
+            deferred_tracking_sink=deferred_tracking_sink,
         )
 
         logger.info(
@@ -349,16 +352,30 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     # The API response keeps the real recommendation_origin.
     tracking_reco_origin = "cinema" if rrf_semantic_mix else recommendation_origin
 
-    log_past_offer_context_to_sink(
-        user_context=user_context,
-        final_playlist=final_similar_offers,
-        params=None,
-        call_id=call_id,
-        reco_origin=tracking_reco_origin,
-        context_name="similar_offer",
-        model_description=model_description,
-        input_offer_id=offer_id,
-    )
+    if deferred_tracking_sink is not None:
+        deferred_tracking_sink.append(
+            DeferredTrackingContext(
+                user_context=user_context,
+                final_playlist=final_similar_offers,
+                params=None,
+                call_id=call_id,
+                reco_origin=tracking_reco_origin,
+                context_name="similar_offer",
+                model_description=model_description,
+                input_offer_id=offer_id,
+            )
+        )
+    else:
+        log_past_offer_context_to_sink(
+            user_context=user_context,
+            final_playlist=final_similar_offers,
+            params=None,
+            call_id=call_id,
+            reco_origin=tracking_reco_origin,
+            context_name="similar_offer",
+            model_description=model_description,
+            input_offer_id=offer_id,
+        )
 
     return SimilarOfferResponse(
         results=[offer.offer_id for offer in final_similar_offers],
