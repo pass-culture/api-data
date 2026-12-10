@@ -265,7 +265,7 @@ def _save_pass_culture_main_dir() -> None:
     raw_input = st.session_state.get(KEY_PASS_CULTURE_MAIN_DIR_INPUT, "").strip()
     new_dir = Path(raw_input).expanduser().resolve() if raw_input else None
     path_error = get_pass_culture_main_dir_error(new_dir)
-    if path_error:
+    if path_error or new_dir is None:
         st.session_state[KEY_PASS_CULTURE_MAIN_DIR_ERROR] = path_error
         return
     previous_dir = get_pass_culture_main_dir()
@@ -325,7 +325,7 @@ def _render_pcapi_launcher(*, is_up: bool) -> None:
     managed_process = st.session_state.get(KEY_PCAPI_PROCESS)
     is_managed_running = managed_process is not None and managed_process.poll() is None
 
-    if is_managed_running and st.button("🛑 Arrêter pcapi"):
+    if managed_process is not None and is_managed_running and st.button("🛑 Arrêter pcapi"):
         stop_pcapi(managed_process)
         del st.session_state[KEY_PCAPI_PROCESS]
         _run_checks()

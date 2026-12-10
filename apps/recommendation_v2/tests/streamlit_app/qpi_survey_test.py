@@ -7,6 +7,8 @@ from pathlib import Path
 # `streamlit/services` would clash with `src/services` on `sys.path`: load the module by file path.
 _MODULE_PATH = Path(__file__).resolve().parents[2] / "streamlit" / "services" / "qpi_survey.py"
 _spec = importlib.util.spec_from_file_location("streamlit_qpi_survey", _MODULE_PATH)
+assert _spec is not None
+assert _spec.loader is not None
 qpi_survey = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(qpi_survey)
 
