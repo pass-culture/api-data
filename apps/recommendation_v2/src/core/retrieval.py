@@ -94,8 +94,8 @@ def _build_playlist_recommendation_search_filters(
         "categories": "category",
         "subcategories": "subcategory_id",
         "search_group_names": "search_group_name",
+        "gtl_l2_labels": "gtl_l2",
     }
-
     for param_field, vertex_field in list_mappings.items():
         values = getattr(params, param_field)
         if values:
@@ -360,6 +360,68 @@ async def fetch_all_playlist_recommendation_retrieval_predictions_from_vertex(
     )
 
     return deduplicated
+
+
+# ==============================================================================
+# PLAYLIST RECOMMENDATION — QPI
+# ==============================================================================
+
+
+def _build_qpi_retrieval_payload(
+    user_context: UserContext, call_id: str, params: PlaylistRequestParams, gtl_labels: list[str]
+) -> dict[str, Any]:
+    """
+    Builds the retrieval payload of one QPI answer: release-trend tops restricted to the answer's GTL labels.
+    """
+    answer_params = params.model_copy(update={"gtl_l2_labels": gtl_labels})
+    base = _build_base_playlist_recommendation_payload(user_context, call_id, answer_params)
+
+    return {
+        **base,
+        "model_type": "tops",
+        "vector_column_name": "booking_release_trend_desc",
+        "re_rank": 0,
+    }
+
+
+@log_execution_time
+async def fetch_qpi_retrieval_candidate_items(
+    user_context: UserContext, call_id: str, params: PlaylistRequestParams, qpi_answers: dict[str, list[str]]
+) -> tuple[list[RecommendableItem], dict[str, str]]:
+    """
+    Runs one retrieval per QPI answer, in parallel, so that popular answers (e.g. mangas)
+    do not crowd out less popular ones (e.g. science fiction).
+
+    Args:
+        user_context (UserContext): The contextual data of the current user.
+        call_id (str): The unique identifier for the current API call.
+        params (PlaylistRequestParams): Filtering constraints provided by the API client.
+        qpi_answers (dict[str, list[str]]): GTL labels grouped by QPI answer.
+
+    Returns:
+        tuple[list[RecommendableItem], dict[str, str]]: The deduplicated candidate items, and the QPI answer
+            of each item_id (the first answer wins when an item is returned for several answers).
+
+    Example:
+        >>> await fetch_qpi_retrieval_candidate_items(user_context, call_id, params, {"MANGAS": ["Manga"]})
+        ([RecommendableItem(item_id="A"), ...], {"A": "MANGAS", ...})
+    """
+    answers = list(qpi_answers)
+    payloads = [_build_qpi_retrieval_payload(user_context, call_id, params, qpi_answers[answer]) for answer in answers]
+    logger.info("🧩 Sending one QPI retrieval payload per answer.", extra={"qpi_answers": qpi_answers})
+
+    results: list[VertexPredictionResult] = await asyncio.gather(
+        *[fetch_retrieval_predictions_from_vertex(payload) for payload in payloads]
+    )
+
+    all_items: list[RecommendableItem] = []
+    qpi_answer_by_item_id: dict[str, str] = {}
+    for answer, result in zip(answers, results, strict=True):
+        for item in result.predictions:
+            all_items.append(item)
+            qpi_answer_by_item_id.setdefault(item.item_id, answer)
+
+    return deduplicate_candidate_items_by_item_id(all_items), qpi_answer_by_item_id
 
 
 # ==============================================================================
