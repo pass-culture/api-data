@@ -4,7 +4,9 @@ Ce document décrit le socle commun pour tester n'importe quelle route backend e
 lancer les APIs, obtenir un utilisateur de test, s'authentifier, puis appeler une route
 protégée (via `curl` ou via Swagger).
 
-Pour un protocole spécifique à la fonctionnalité QPI → GTL labels, voir
+Pour le parcours QPI → playlist, la page Streamlit **Parcours QPI (local)** automatise
+les étapes 2 à 6 (voir [section 9](#9-tester-le-parcours-qpi-depuis-lui-streamlit)). Le
+protocole spécifique QPI → GTL labels est décrit dans
 [`qpi_gtl_labels_test_protocol.md`](./qpi_gtl_labels_test_protocol.md).
 
 ## 1. Pré-requis
@@ -13,6 +15,8 @@ Pour un protocole spécifique à la fonctionnalité QPI → GTL labels, voir
 - `api-data/apps/recommendation_v2` démarré en local (FastAPI), port `8801`.
 - Connexion DB applicative locale opérationnelle (`pass-culture-main/api`, `DATABASE_URL` de
   `.env.local.secret` : PostgreSQL natif, ex. `localhost:5432`, ou Docker, ports 5434/5433).
+- Redis de `pcapi` démarré (`REDIS_URL`, par défaut `redis://localhost:6379`) : obligatoire
+  pour le signin.
 - Pour que `pcapi` appelle l'API de reco locale, dans `pass-culture-main/api/.env.local.secret`
   (puis redémarrer `pcapi`) :
 
@@ -47,20 +51,14 @@ make start-with-remote-db
 ```
 
 > 💡 La page Streamlit **Parcours QPI (local)** (voir [section 9](#9-tester-le-parcours-qpi-depuis-lui-streamlit))
-> propose aussi un bouton pour démarrer/arrêter `pcapi` directement depuis l'UI — pratique
-> si vous ne voulez pas garder un terminal dédié ouvert. PostgreSQL/Redis doivent cependant
-> déjà tourner (voir prérequis ci-dessus).
+> peut aussi démarrer/arrêter `pcapi`. PostgreSQL/Redis doivent déjà tourner.
 
 ## 3. Obtenir un utilisateur de test
 
-### a. Utilisateur déjà seedé (réutilisable tant que la DB locale n'est pas réinitialisée)
+> 💡 Pour le parcours QPI, inutile : la page Streamlit crée (ou réutilise) automatiquement
+> l'utilisateur `test-qpi+e2e@example.com`.
 
-| Email | Password | User ID |
-|---|---|---|
-| `qpi_test4@example.com` | `user@AZERTY123` | `7` |
-
-Si la DB a été réinitialisée (ou si un autre utilisateur teste en parallèle et a besoin de
-le re-créer), le recréer avec le même email/ID via `flask shell` :
+Récupérer ou créer un bénéficiaire via `flask shell` (remplacer l'email) :
 
 ```bash
 cd pass-culture-main/api
@@ -70,9 +68,9 @@ from pcapi.core.users.factories import BeneficiaryGrant18Factory
 from pcapi.core.users.models import User
 from pcapi.models import db
 
-user = db.session.query(User).filter_by(email="qpi_test4@example.com").one_or_none()
-if not user:
-    user = BeneficiaryGrant18Factory(email="qpi_test4@example.com")
+email = "mon_test@example.com"
+user = db.session.query(User).filter_by(email=email).one_or_none() or BeneficiaryGrant18Factory(email=email)
+db.session.commit()
 
 print("USER_ID:", user.id, "EMAIL:", user.email)
 exit()
@@ -82,27 +80,12 @@ EOF
 Le mot de passe par défaut des factories de test est `settings.TEST_DEFAULT_PASSWORD`
 (actuellement `user@AZERTY123`).
 
-### b. Seeder un nouvel utilisateur à la volée
-
-```bash
-cd pass-culture-main/api
-source .venv/bin/activate
-command flask shell <<'EOF'
-from pcapi.core.users.factories import BeneficiaryGrant18Factory
-
-user = BeneficiaryGrant18Factory(email="mon_test@example.com")
-
-print("USER_ID:", user.id, "EMAIL:", user.email)
-exit()
-EOF
-```
-
 ## 4. Obtenir un access token JWT
 
 ```bash
 curl -s -X POST http://localhost:5001/native/v1/signin \
   -H "Content-Type: application/json" \
-  -d '{"identifier": "qpi_test4@example.com", "password": "user@AZERTY123"}' \
+  -d '{"identifier": "mon_test@example.com", "password": "user@AZERTY123"}' \
   | python3 -m json.tool
 ```
 
@@ -169,11 +152,11 @@ guide pas à pas le test du parcours QPI → playlist de recommandation, sans `c
 `flask shell`. Chaque étape n'est débloquée que si la précédente a réussi, et les choix sont
 volontairement contraints pour éviter les erreurs (pas d'appel de route arbitraire) :
 
-0. **Prérequis** : emplacement du repo `pass-culture-main` (champ **Chemin du repo
-   pass-culture-main** + **💾 Enregistrer**, sauvegardé dans
-   `streamlit/.qpi_workflow_settings.json`, gitignoré). À défaut, la page utilise la variable
-   d'env `PASS_CULTURE_MAIN_DIR`, puis un dossier `pass-culture-main` voisin d'`api-data`.
-   Changer de repo relance tout le parcours. Puis statut de l'API `pcapi` (ping `GET /health/api`), de Redis (obligatoire pour
+0. **Prérequis** : emplacement du repo `pass-culture-main`, sans valeur par défaut : à
+   saisir dans le champ **Chemin du repo pass-culture-main** (ou via **📂 Parcourir…**) puis
+   **💾 Enregistrer**. Il est sauvegardé dans `streamlit/.qpi_workflow_settings.json`
+   (gitignoré) ; tant qu'il n'est pas renseigné, le parcours est bloqué. Changer de repo
+   relance tout le parcours. Puis statut de l'API `pcapi` (ping `GET /health/api`), de Redis (obligatoire pour
    le signin), de PostgreSQL (obligatoire pour créer l'utilisateur) et de l'API de
    recommandation locale (`GET /`), avec un bouton **🔄 Revérifier**. Les URLs
    (`DATABASE_URL`, `REDIS_URL`, `RECOMMENDATION_API_URL`) sont lues comme le fait pcapi :
@@ -218,9 +201,3 @@ SSH vers la DB distante) :
 ```bash
 make dev-with-streamlit
 ```
-
-## Pour aller plus loin
-
-Protocole de test spécifique à la fonctionnalité QPI (Quiz de Préférences Initial) → GTL
-labels, incluant le seed de réponses QPI réalistes et la vérification de la résolution GTL :
-voir [`qpi_gtl_labels_test_protocol.md`](./qpi_gtl_labels_test_protocol.md).
