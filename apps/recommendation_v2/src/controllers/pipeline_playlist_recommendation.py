@@ -189,7 +189,6 @@ async def generate_playlist_recommendations(
         recommendation_origin = "cold_start"
     else:
         recommendation_origin = "algo"
-    # recommendation_origin = "cold_start" if user_context.is_cold_start else "algo"
 
     if user_context.is_authenticated:
         log_past_offer_context_to_sink(

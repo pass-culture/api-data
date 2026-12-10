@@ -414,7 +414,6 @@ async def fetch_qpi_retrieval_candidate_items(
         *[fetch_retrieval_predictions_from_vertex(payload) for payload in payloads]
     )
 
-    # from ipdb import set_trace; set_trace()
     all_items: list[RecommendableItem] = []
     qpi_answer_by_item_id: dict[str, str] = {}
     for answer, result in zip(answers, results, strict=True):

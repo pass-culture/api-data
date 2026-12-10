@@ -57,7 +57,7 @@ def _make_enriched_offer(
         subcategory_id="LIVRE_PAPIER",
         search_group_name=search_group_name,
         gtl_id=None,
-        gtl_label=None,
+        gtl_label_level_2=None,
         booking_number=0,
         booking_number_last_7_days=0,
         booking_number_last_14_days=0,
