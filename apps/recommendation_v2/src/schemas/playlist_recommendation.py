@@ -32,6 +32,7 @@ class PlaylistRequestParams(BaseModel):
     is_duo: bool | None = None
     is_restrained: bool | None = True
     is_digital: bool | None = None
+    is_qpi: bool = False
 
     # --- Financial Constraints ---
     price_max: float | None = Field(default=None, ge=0, le=300)
@@ -41,6 +42,10 @@ class PlaylistRequestParams(BaseModel):
     categories: list[CategoryEnum] | None = None
     subcategories: list[SubcategoryEnum] | None = None
     search_group_names: list[SearchGroupNameEnum] | None = None
+    gtl_l2_labels: list[str] | None = None  # GTL level 2 labels (e.g. ["Manga / Manhwa / Man Hua"])
+
+    # GTL labels resolved by the backend, grouped by QPI answer (e.g. {"MANGAS": ["Manga / Manhwa / Man Hua"]}).
+    qpi_answers: dict[str, list[str]] | None = None
 
 
 class RecommendationMetadata(BaseModel):
