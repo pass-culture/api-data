@@ -61,22 +61,27 @@ async def test_similar_offer_returns_successful_response(
     """
     Verifies the nominal end-to-end behaviour for a similar offer request.
 
-    20 digital items are returned by the Vertex retrieval mock.
+    20 single-venue physical items located next to the reference offer venue are returned
+    by the Vertex retrieval mock (the venue location is used as geolocation fallback).
     The pipeline must produce a non-empty, size-bounded result list.
     """
-    reference_offer = await RecommendableOffersFactory.create_async(offer_id="offer-ref", item_id="item-ref")
+    reference_offer = await RecommendableOffersFactory.create_async(
+        offer_id="offer-ref", item_id="item-ref", venue_latitude=48.8566, venue_longitude=2.3522
+    )
 
-    digital_items = [
+    physical_items = [
         RecommendableItemFactory.build(
             item_id=f"item-{i}",
             example_offer_id=str(i),
-            is_geolocated=False,
+            is_geolocated=True,
             total_offers=1,
+            example_venue_latitude=48.8566,
+            example_venue_longitude=2.3522,
         )
         for i in range(20)
     ]
 
-    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=digital_items)
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=physical_items)
     mock_vertex_ranking[1].side_effect = lambda offers, _ctx: offers
     mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
 

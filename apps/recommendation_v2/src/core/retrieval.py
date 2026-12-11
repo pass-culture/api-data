@@ -23,9 +23,9 @@ from utils.benchmark import log_execution_time
 PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 150
 
 # ISO v1: OfferRetrievalEndpoint uses size=100.
-SIMILAR_OFFER_RETRIEVAL_SIZE = 100
+SIMILAR_OFFER_RETRIEVAL_SIZE = 250
 
-SEMANTIC_RETRIEVAL_SIZE = 200
+SEMANTIC_RETRIEVAL_SIZE = 250
 
 
 # ==============================================================================

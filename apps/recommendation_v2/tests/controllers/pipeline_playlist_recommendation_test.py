@@ -73,23 +73,25 @@ async def test_pipeline_generates_successful_playlist_for_geolocated_user(
     """
     Verifies the end-to-end nominal behaviour for a geolocated user.
 
-    50 digital items (is_geolocated=False, total_offers=1) are returned by the
+    50 single-venue physical items located in Paris are returned by the
     Vertex retrieval mock, bypassing any geospatial DB query via the fast-track.
     The pipeline must produce a non-empty, size-bounded playlist and call tracking.
     """
     user = await EnrichedUserFactory.create_warm()
 
-    digital_items = [
+    physical_items = [
         RecommendableItemFactory.build(
             item_id=f"item-{i}",
             example_offer_id=str(i),
-            is_geolocated=False,
+            is_geolocated=True,
             total_offers=1,
+            example_venue_latitude=48.8566,
+            example_venue_longitude=2.3522,
         )
         for i in range(50)
     ]
 
-    mock_vertex_retrieval[0].return_value = digital_items
+    mock_vertex_retrieval[0].return_value = physical_items
     mock_vertex_ranking[0].side_effect = lambda offers, _ctx: offers
     mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
 
@@ -130,7 +132,7 @@ async def test_pipeline_generates_successful_playlist_without_gps(
     - The geolocated offer ("offer-physical") is absent from the response.
     - from_cache is False.
     """
-    user = await EnrichedUserFactory.create_warm()
+    user = await EnrichedUserFactory.create_warm(user_subscription_latitude=None, user_subscription_longitude=None)
 
     digital_items = [
         RecommendableItemFactory.build(
