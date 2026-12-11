@@ -90,15 +90,23 @@ async def test_nearby_coordinates_in_same_h3_cell_share_cache_key(
     Backed by a real Redis container, the second (nearby) request is a genuine cache hit
     (from_cache=True).
 
-    The Vertex retrieval mock is pinned to a single non-geolocated item (fast-track
-    resolution, no DB lookup needed) so the pipeline deterministically returns a
+    The Vertex retrieval mock is pinned to a single single-venue item located at the
+    request coordinates (fast-track resolution, no DB lookup needed; non-geolocated items
+    are dropped for a geolocated user) so the pipeline deterministically returns a
     non-empty, non-fallback result — otherwise the default random mock data could
     occasionally miss resolution and trigger the (now uncached) playlist fallback,
     making the "second call is a cache hit" assertion flaky.
     """
     mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(
         status="success",
-        predictions=[RecommendableItemFactory.build(is_geolocated=False, total_offers=1)],
+        predictions=[
+            RecommendableItemFactory.build(
+                is_geolocated=True,
+                total_offers=1,
+                example_venue_latitude=48.8566,
+                example_venue_longitude=2.3522,
+            )
+        ],
     )
     fetch_spy = mocker.spy(RedisAPI, "fetch_cached_response")
 
