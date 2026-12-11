@@ -4,9 +4,23 @@ from httpx import AsyncClient
 
 from connectors.redis_api import RedisAPI
 
+from tests.factories.schemas import RecommendableItemFactory
+
+
+# Non-geolocated items are dropped for geolocated users: pin a single-venue item at the request
+# coordinates so the pipeline deterministically returns a non-empty, cacheable result.
+_PARIS_SINGLE_VENUE_ITEM = RecommendableItemFactory.build(
+    is_geolocated=True,
+    total_offers=1,
+    example_venue_latitude=48.8566,
+    example_venue_longitude=2.3522,
+)
+
 
 @pytest.mark.asyncio
-async def test_nearby_coordinates_in_same_h3_cell_share_cache_key(client: AsyncClient, redis_service, mocker):
+async def test_nearby_coordinates_in_same_h3_cell_share_cache_key(
+    client: AsyncClient, redis_service, mocker, mock_vertex_retrieval
+):
     """Two coordinates inside the same H3 cell normalize to the same location_h3,
     so a user moving a few metres reuses the existing playlist cache entry.
 
@@ -14,6 +28,7 @@ async def test_nearby_coordinates_in_same_h3_cell_share_cache_key(client: AsyncC
     genuine cache hit (from_cache=True). A spy on RedisAPI.fetch_cached_response captures the
     request_signature_data of each call without replacing the real implementation.
     """
+    mock_vertex_retrieval[0].return_value = [_PARIS_SINGLE_VENUE_ITEM]
     fetch_spy = mocker.spy(RedisAPI, "fetch_cached_response")
 
     first_response = await client.post(
@@ -69,7 +84,9 @@ async def test_distant_coordinates_produce_different_cache_keys(client: AsyncCli
 
 
 @pytest.mark.asyncio
-async def test_category_order_in_body_does_not_affect_cache_key(client: AsyncClient, redis_service, mocker):
+async def test_category_order_in_body_does_not_affect_cache_key(
+    client: AsyncClient, redis_service, mocker, mock_vertex_retrieval
+):
     """categories sent in the POST body in a different order must resolve to the same cache entry.
 
     playlist_recommendation embeds params.model_dump() (including categories as an unsorted list)
@@ -77,6 +94,7 @@ async def test_category_order_in_body_does_not_affect_cache_key(client: AsyncCli
     elements recursively, so the second request — with categories reversed — is a genuine cache
     hit (from_cache=True) backed by a real Redis container.
     """
+    mock_vertex_retrieval[0].return_value = [_PARIS_SINGLE_VENUE_ITEM]
     fetch_spy = mocker.spy(RedisAPI, "fetch_cached_response")
 
     first_response = await client.post(

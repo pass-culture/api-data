@@ -323,6 +323,7 @@ async def resolve_closest_venues_from_items(
 
     Processing Flow:
     1. Routing: Segregates items into a Fast-Track bucket (digital/single venue) and a SQL bucket (multi-venue).
+       Non-geolocated (digital) items are dropped when the user is geolocated.
     2. Cache-assisted spatial resolution: delegates multi-venue items to
        _resolve_multi_venue_items, which handles Redis cache lookup/write
        and falls back to a batched spatial SQL query for misses.
@@ -344,9 +345,15 @@ async def resolve_closest_venues_from_items(
     multi_venue_item_ids: list[str] = []
     item_lookup_map: dict[str, RecommendableItem] = {}
     skipped_no_geo_context = 0
+    skipped_not_geolocated_item = 0
     skipped_too_far = 0
 
     for item in candidate_items:
+        # Reject non-geolocated (digital) offers when the user is geolocated
+        if not item.is_geolocated and user_context.is_geolocated:
+            skipped_not_geolocated_item += 1
+            continue
+
         # Route A: Fast-Track (Digital or single-venue physical)
         if not item.is_geolocated or item.total_offers == 1:
             # Reject physical offers if user has no GPS context
@@ -408,6 +415,7 @@ async def resolve_closest_venues_from_items(
             "fast_track_count": len(fast_track_enriched_offers),
             "multi_venue_db_count": len(multi_venue_item_ids),
             "skipped_no_geo_context": skipped_no_geo_context,
+            "skipped_not_geolocated_item": skipped_not_geolocated_item,
             "skipped_too_far": skipped_too_far,
         },
     )
