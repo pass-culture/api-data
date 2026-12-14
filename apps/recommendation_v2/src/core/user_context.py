@@ -65,6 +65,7 @@ class UserContext:
 
     user_id: str
     is_authenticated: bool = False
+    is_qpi: bool = False
 
     # --- Ranking & ML Features ---
     age: int = DEFAULT_FALLBACK_USER_AGE

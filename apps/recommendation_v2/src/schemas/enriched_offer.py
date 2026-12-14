@@ -41,6 +41,8 @@ class EnrichedRecommendableOffer:
     category: str
     subcategory_id: str
     search_group_name: str
+    gtl_id: str | None
+    gtl_label_level_2: str | None
 
     # --- Popularity & Engagement Metrics ---
     booking_number: int
@@ -57,3 +59,6 @@ class EnrichedRecommendableOffer:
     ranking_model_version: str = "unknown"
 
     ranking_score: float = 0.0
+
+    # --- QPI ---
+    qpi_answer: str | None = None  # QPI answer whose retrieval returned this offer (e.g. "MANGAS")
