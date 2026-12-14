@@ -5,6 +5,10 @@ Lists every endpoint of the Recommendation API V2 and links to its dedicated pag
 """
 
 from endpoint_pages import ENDPOINT_PAGES
+from endpoint_pages import QPI_WORKFLOW_PAGE_DESCRIPTION
+from endpoint_pages import QPI_WORKFLOW_PAGE_ICON
+from endpoint_pages import QPI_WORKFLOW_PAGE_PATH
+from endpoint_pages import QPI_WORKFLOW_PAGE_TITLE
 
 import streamlit as st
 
@@ -13,7 +17,8 @@ CARDS_PER_ROW = 3
 
 TILES_STYLE = """
 <style>
-.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"] {
+.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"],
+.st-key-local-tools-tiles [data-testid="stPageLink-NavLink"] {
     min-height: 140px;
     padding: 20px 24px;
     border: 1px solid rgba(128, 128, 128, 0.3);
@@ -21,11 +26,13 @@ TILES_STYLE = """
     align-items: flex-start;
     transition: border-color 0.15s, box-shadow 0.15s;
 }
-.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"]:hover {
+.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"]:hover,
+.st-key-local-tools-tiles [data-testid="stPageLink-NavLink"]:hover {
     border-color: #ff4b4b;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
-.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"] p {
+.st-key-endpoint-tiles [data-testid="stPageLink-NavLink"] p,
+.st-key-local-tools-tiles [data-testid="stPageLink-NavLink"] p {
     font-size: 1rem;
     line-height: 1.8;
 }
@@ -52,6 +59,15 @@ def main():
                         icon=page.icon,
                         width="stretch",
                     )
+
+    st.subheader("Outils locaux")
+    with st.container(key="local-tools-tiles", gap="large"):
+        st.page_link(
+            QPI_WORKFLOW_PAGE_PATH,
+            label=f"**{QPI_WORKFLOW_PAGE_TITLE}**  \n{QPI_WORKFLOW_PAGE_DESCRIPTION}",
+            icon=QPI_WORKFLOW_PAGE_ICON,
+            width="stretch",
+        )
 
 
 if __name__ == "__main__":
