@@ -19,6 +19,13 @@ class EndpointPage:
 
 
 HOME_PAGE_PATH = "pages/Home.py"
+QPI_WORKFLOW_PAGE_PATH = "pages/QPI_Workflow.py"
+QPI_WORKFLOW_PAGE_TITLE = "Parcours QPI (local)"
+QPI_WORKFLOW_PAGE_ICON = "🧭"
+QPI_WORKFLOW_PAGE_DESCRIPTION = (
+    "Sur un pcapi local : créez un utilisateur de test, remplissez le QPI en tuiles, "
+    "puis obtenez la playlist de recommandation isQpi=true."
+)
 
 ENDPOINT_PAGES: list[EndpointPage] = [
     EndpointPage(
