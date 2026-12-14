@@ -203,6 +203,7 @@ Once started:
 - Open the Streamlit URL in your browser (default: `http://localhost:8501`)
 - In the sidebar, set the **Proxy SOCKS5** field to: `socks5h://localhost:1080`
 - The environment banner at the top of the page confirms which API you are targeting
+- The **Outils locaux** section (e.g. QPI workflow) is hidden, as it only works when the selected API URL is local (localhost)
 
 ### Access remote Swagger UI
 
