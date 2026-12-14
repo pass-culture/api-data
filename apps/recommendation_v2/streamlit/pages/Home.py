@@ -9,6 +9,7 @@ from endpoint_pages import QPI_WORKFLOW_PAGE_DESCRIPTION
 from endpoint_pages import QPI_WORKFLOW_PAGE_ICON
 from endpoint_pages import QPI_WORKFLOW_PAGE_PATH
 from endpoint_pages import QPI_WORKFLOW_PAGE_TITLE
+from streamlit_env_config import is_targeting_local_api
 
 import streamlit as st
 
@@ -59,6 +60,9 @@ def main():
                         icon=page.icon,
                         width="stretch",
                     )
+
+    if not is_targeting_local_api():
+        return
 
     st.subheader("Outils locaux")
     with st.container(key="local-tools-tiles", gap="large"):
