@@ -252,7 +252,7 @@ jobs:
   smoke-test:
     name: "Smoke test"
     needs: [setup-job, deploy-api]
-    uses: $/.github/workflows/api_v2_smoke_test.yml
+    uses: ./.github/workflows/api_v2_smoke_test.yml
     permissions:
       contents: read
       id-token: write
