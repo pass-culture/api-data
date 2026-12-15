@@ -30,6 +30,8 @@ env:
   DATA_GCP_PROJECT: ${{ vars.DATA_GCP_PROJECT }}
   ENV_SHORT_NAME: ${{ vars.ENV_SHORT_NAME }}
 
+permissions: {}
+
 jobs:
   build-and-push-docker-image:
     name: "Build image job"
