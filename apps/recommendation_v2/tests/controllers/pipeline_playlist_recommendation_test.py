@@ -518,7 +518,9 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
 
     The user is geolocated (GPS coordinates provided) so the pipeline doesn't short-circuit
     on the "neither authenticated nor geolocated" early-return and still exercises the
-    tracking-skip behaviour under test.
+    tracking-skip behaviour under test. Since the user is geolocated, mock items must be
+    physical (is_geolocated=True) with venue coordinates, as digital offers are dropped
+    for geolocated users.
 
     Expected behaviour:
     - The pipeline completes successfully and returns a valid RecommendationResponse.
@@ -526,7 +528,15 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
     """
     unknown_user_id = "non-existent-user-id-99999"
 
-    unauthenticated_items = [RecommendableItemFactory.build(is_geolocated=False, total_offers=1) for _ in range(5)]
+    unauthenticated_items = [
+        RecommendableItemFactory.build(
+            is_geolocated=True,
+            total_offers=1,
+            example_venue_latitude=48.8566,
+            example_venue_longitude=2.3522,
+        )
+        for _ in range(5)
+    ]
     mock_vertex_retrieval[0].return_value = unauthenticated_items
     mock_vertex_ranking[0].side_effect = lambda offers, _ctx: offers
     mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
