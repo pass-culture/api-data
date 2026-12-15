@@ -22,11 +22,10 @@ from utils.benchmark import log_execution_time
 # ISO v1: each retrieval endpoint fetches 150 items; 4 endpoints * 150 = up to 600 items before deduplication.
 PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 150
 
-# ISO v1: OfferRetrievalEndpoint uses size=100.
-SIMILAR_OFFER_RETRIEVAL_SIZE = 250
+SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 200
 
+SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE = 250
 SEMANTIC_RETRIEVAL_SIZE = 250
-
 
 # ==============================================================================
 # PLAYLIST RECOMMENDATION
@@ -470,7 +469,7 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
     categories: list[CategoryEnum] | None = None,
     subcategories: list[SubcategoryEnum] | None = None,
     search_group_names: list[SearchGroupNameEnum] | None = None,
-    size: int = SIMILAR_OFFER_RETRIEVAL_SIZE,
+    size: int = SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE,
 ) -> dict[str, Any]:
     """
     Constructs the prediction payload for similar offer recommendations.
@@ -482,7 +481,7 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
         categories (list[CategoryEnum] | None): Filter by categories.
         subcategories (list[SubcategoryEnum] | None): Filter by subcategories.
         search_group_names (list[SearchGroupNameEnum] | None): Filter by search groups.
-        size (int): Number of candidates to request. Defaults to SIMILAR_OFFER_RETRIEVAL_SIZE.
+        size (int): Number of candidates to request. Defaults to SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE.
 
     Returns:
         dict[str, Any]: The prediction payload required by Vertex API to retrieve similar items.
