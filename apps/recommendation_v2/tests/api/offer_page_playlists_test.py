@@ -18,6 +18,8 @@ from connectors.redis_api import RedisAPI
 from schemas.categories import SearchGroupNameEnum
 
 from tests.factories.models import OfferMetadataFactory
+from tests.factories.schemas import RecommendableItemFactory
+from tests.factories.schemas import VertexPredictionResultFactory
 
 
 # ---------------------------------------------------------------------------
@@ -97,14 +99,28 @@ async def test_offer_page_playlists_db_search_group_name_drives_playlist_composi
 
 
 @pytest.mark.asyncio
-async def test_offer_page_playlists_cache_hit_sets_from_cache(client: AsyncClient, db_session, redis_service, mocker):
+async def test_offer_page_playlists_cache_hit_sets_from_cache(
+    client: AsyncClient, db_session, redis_service, mock_vertex_retrieval, mocker
+):
     """
     Second identical request hits the Redis cache and returns from_cache=True.
+
+    The retrieval mocks are pinned to deterministic, digital (non-geolocated, single-offer)
+    items so the response always contains results regardless of the random factory draw —
+    otherwise an unlucky draw of geolocated multi-offer items with no matching DB venues
+    would resolve to an empty playlist, and the (correct) "never cache an empty response"
+    guard would make this test flaky.
     """
     await OfferMetadataFactory.create_async(
         offer_id="cache-offer",
         search_group_name=SearchGroupNameEnum.CINEMA.value,
     )
+
+    deterministic_items = [
+        RecommendableItemFactory.build(item_id=f"item-{i}", is_geolocated=False, total_offers=1) for i in range(5)
+    ]
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=deterministic_items)
+    mock_vertex_retrieval[2].return_value = VertexPredictionResultFactory.build(predictions=deterministic_items)
 
     first = await client.get("/offer_page_playlists/cache-offer")
     second = await client.get("/offer_page_playlists/cache-offer")
