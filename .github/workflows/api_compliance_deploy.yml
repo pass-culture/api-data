@@ -20,9 +20,13 @@ on:
           - staging
           - production
 
+permissions: {}
+
 jobs:
   setup-job:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       env_name: ${{ steps.set-variable.outputs.env_name }}
     steps:
