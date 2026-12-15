@@ -19,7 +19,7 @@ from services.logger import logger
 from utils.benchmark import log_execution_time
 
 
-# ISO v1: each retrieval endpoint fetches 150 items; 4 endpoints * 150 = up to 600 items before deduplication.
+# ISO v1: each retrieval endpoint fetches 300 items; 2 endpoints * 300 = up to 600 items before deduplication.
 PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 300
 
 SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 200
@@ -350,7 +350,7 @@ async def fetch_all_playlist_recommendation_retrieval_predictions_from_vertex(
         list[RecommendableItem]: A flat, deduplicated list of candidate items from all endpoints.
 
     Example (warm start, 4 payloads):
-        Each endpoint returns up to 150 items → up to 600 raw items → deduplicated output.
+        Each endpoint returns up to 300 items → up to 600 raw items → deduplicated output.
     """
     parallel_results: list[VertexPredictionResult] = await asyncio.gather(
         *[fetch_retrieval_predictions_from_vertex(payload) for payload in retrieval_payloads]
