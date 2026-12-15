@@ -20,9 +20,13 @@ on:
           - staging
           - production
 
+permissions: {}
+
 jobs:
   setup-job:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       env_name: ${{ steps.set-variable.outputs.env_name }}
     steps:
@@ -49,7 +53,7 @@ jobs:
           fi
   deploy-api-compliance:
     needs: setup-job
-    uses: ./.github/workflows/reusable_build_and_deploy_api.yml
+    uses: $/.github/workflows/reusable_build_and_deploy_api.yml
     with:
       API_NAME: "compliance"
       API_SOURCE_PATH: "apps/fraud/compliance/api"

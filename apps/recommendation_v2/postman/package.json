@@ -1,0 +1,8 @@
+{
+  "name": "api-reco-v2-smoke-test",
+  "private": true,
+  "description": "Pinned Newman version used to run the Postman smoke test collection in CI.",
+  "devDependencies": {
+    "newman": "6.2.1"
+  }
+}

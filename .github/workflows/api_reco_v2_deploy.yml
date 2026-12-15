@@ -30,9 +30,13 @@ env:
   DOCKER_REGISTRY_REGION: "europe-west1"
   DOCKER_REGISTRY_REPOSITORY: "pass-culture-artifact-registry"
 
+permissions: {}
+
 jobs:
   setup-job:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       env_name: ${{ steps.set-variable.outputs.env_name }}
       no_traffic: ${{ steps.set-variable.outputs.no_traffic }}
@@ -248,7 +252,7 @@ jobs:
   smoke-test:
     name: "Smoke test"
     needs: [setup-job, deploy-api]
-    uses: ./.github/workflows/api_v2_smoke_test.yml
+    uses: $/.github/workflows/api_v2_smoke_test.yml
     permissions:
       contents: read
       id-token: write
