@@ -20,7 +20,7 @@ from utils.benchmark import log_execution_time
 
 
 # ISO v1: each retrieval endpoint fetches 150 items; 4 endpoints * 150 = up to 600 items before deduplication.
-PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 150
+PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 300
 
 SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 200
 
@@ -268,7 +268,7 @@ def build_all_playlist_recommendation_retrieval_payloads(
     - Cold start (no user history): 1 payload  → tops by booking trend only.
     - Warm start (user has history): 2 payloads → tops * 1 + personalized recommendation.
 
-    Warm start payload breakdown (each fetches 150 items):
+    Warm start payload breakdown (each fetches 300 items):
     ┌───┬────────────────────────────┬────────────────────────────────────┐
     │ # │ Model Type                 │ vector_column_name                 │
     ├───┼────────────────────────────┼────────────────────────────────────┤
@@ -276,7 +276,7 @@ def build_all_playlist_recommendation_retrieval_payloads(
     │ 2 │ tops                       │ booking_trend__desc                │
     └───┴────────────────────────────┴────────────────────────────────────┘
 
-    Maximum candidate pool before deduplication: 2 * 150 = 300 items.
+    Maximum candidate pool before deduplication: 2 * 300 = 600 items.
 
     Args:
         user_context (UserContext): The contextual data of the current user.
@@ -522,7 +522,7 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
     if item_id is None:
         prediction_payload["model_type"] = "tops"
         prediction_payload["vector_column_name"] = (
-            "booking_number_desc"  # "booking_creation_trend_desc", "booking_release_trend_desc"
+            "booking_number_desc"
         )
         prediction_payload["re_rank"] = 0
     else:
