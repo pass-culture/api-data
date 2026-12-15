@@ -27,6 +27,25 @@ from services.logger import logger
 PLAYLIST_RECOMMENDATION_MAXIMUM_SIZE = 20
 
 
+def _determine_recommendation_origin(user_context: UserContext) -> str:
+    """
+    Determines the 'reco_origin' label used for tracking/analytics based on the user's state.
+
+    Args:
+        user_context (UserContext): The contextual data of the current user.
+
+    Returns:
+        str: One of "unknown", "qpi", "cold_start", or "algo".
+    """
+    if user_context.user_id == UNAUTHENTICATED_USER_ID:
+        return "unknown"
+    if user_context.is_qpi:
+        return "qpi"
+    if user_context.is_cold_start:
+        return "cold_start"
+    return "algo"
+
+
 async def generate_playlist_recommendations(
     db: AsyncSession, user_id: str, latitude: float | None, longitude: float | None, params: PlaylistRequestParams
 ) -> RecommendationResponse:
@@ -97,6 +116,21 @@ async def generate_playlist_recommendations(
             "bookings_count": user_context.bookings_count,
         },
     )
+    if not user_context.is_authenticated and not user_context.is_geolocated:
+        logger.debug(
+            "⏭️ Skipping recommendation pipeline: user is neither authenticated nor geolocated.",
+            extra={"user_id": user_id},
+        )
+        return RecommendationResponse(
+            playlist_recommended_offers=[],
+            params=RecommendationMetadata(
+                reco_origin="unknown",
+                model_origin=settings.PLAYLIST_RECOMMENDATION_MODEL_CONTEXT,
+                call_id=call_id,
+                ab_test=settings.AB_TEST_VARIANT_LABEL,
+            ),
+            from_cache=False,
+        )
 
     # --- 2. Retrieval Phase ---
     qpi_answer_by_item_id: dict[str, str] = {}
@@ -181,14 +215,7 @@ async def generate_playlist_recommendations(
     )
 
     # --- 6. Logging & Formatting Phase ---
-    if user_context.user_id == UNAUTHENTICATED_USER_ID:
-        recommendation_origin = "unknown"
-    elif user_context.is_qpi:
-        recommendation_origin = "qpi"
-    elif user_context.is_cold_start:
-        recommendation_origin = "cold_start"
-    else:
-        recommendation_origin = "algo"
+    recommendation_origin = _determine_recommendation_origin(user_context)
 
     if user_context.is_authenticated:
         log_past_offer_context_to_sink(

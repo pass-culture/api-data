@@ -516,6 +516,10 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
     with a non-existent user would pollute the training data with non-personalised noise
     and degrade recommendation quality over time.
 
+    The user is geolocated (GPS coordinates provided) so the pipeline doesn't short-circuit
+    on the "neither authenticated nor geolocated" early-return and still exercises the
+    tracking-skip behaviour under test.
+
     Expected behaviour:
     - The pipeline completes successfully and returns a valid RecommendationResponse.
     - log_past_offer_context_to_sink is NOT called.
@@ -530,8 +534,8 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
     response = await generate_playlist_recommendations(
         db=db_session,
         user_id=unknown_user_id,
-        latitude=None,
-        longitude=None,
+        latitude=48.8566,
+        longitude=2.3522,
         params=PlaylistRequestParams(),
     )
 
@@ -545,6 +549,49 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
         ),
     )
     response.params.reco_origin = "unknown"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_returns_empty_playlist_for_unauthenticated_and_non_geolocated_user(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that the pipeline short-circuits and returns an empty playlist for a user who is
+    neither authenticated (no profile in EnrichedUser) nor geolocated (no GPS coordinates and
+    no subscription-department fallback).
+
+    Without any identity or location signal, the pipeline has no meaningful basis to personalise
+    or even geographically filter results, so it skips retrieval/ranking/tracking entirely instead
+    of returning generic, potentially irrelevant offers.
+
+    Expected behaviour:
+    - No exception is raised.
+    - The returned playlist is empty.
+    - reco_origin is "unknown".
+    - from_cache is False.
+    - Vertex retrieval, ranking, and tracking are never called.
+    """
+    unknown_user_id = "non-existent-user-id-99999"
+    mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
+
+    response = await generate_playlist_recommendations(
+        db=db_session,
+        user_id=unknown_user_id,
+        latitude=None,
+        longitude=None,
+        params=PlaylistRequestParams(),
+    )
+
+    assert isinstance(response, RecommendationResponse)
+    assert response.playlist_recommended_offers == []
+    assert response.params.reco_origin == "unknown"
+    assert response.from_cache is False
+    mock_vertex_retrieval[0].assert_not_called()
+    mock_vertex_ranking[0].assert_not_called()
+    mock_tracking.assert_not_called()
 
 
 @pytest.mark.asyncio
