@@ -38,8 +38,8 @@ jobs:
     environment: ${{ inputs.TARGET_ENV }}
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
-      contents: write
+      id-token: write # needed to authenticate to GCP via Workload Identity Federation to pull build secrets
+      contents: write # needed to push the built docker image to the Artifact Registry
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -89,12 +89,13 @@ jobs:
             ${{ steps.vars.outputs.DOCKER_REPO }}/api-data/${{ inputs.API_NAME }}:${{ steps.sha.outputs.short_sha }}
             ${{ steps.vars.outputs.DOCKER_REPO }}/api-data/${{ inputs.API_NAME }}:latest
   deploy-api:
+    name: "Deploy API"
     runs-on: ubuntu-latest
     environment: ${{ inputs.TARGET_ENV }}
     needs: build-and-push-docker-image
     permissions:
       contents: 'read'
-      id-token: 'write'
+      id-token: 'write' # needed to authenticate to GCP via Workload Identity Federation to deploy to Cloud Run
     steps:
     - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       with:

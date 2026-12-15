@@ -15,6 +15,7 @@ permissions: {}
 
 jobs:
   check:
+    name: "Check PR title"
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -34,6 +34,7 @@ permissions: {}
 
 jobs:
   setup-job:
+    name: "Setup"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,7 +73,7 @@ jobs:
     environment: ${{ needs.setup-job.outputs.env_name }}
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
+      id-token: write # needed to authenticate to GCP via Workload Identity Federation to pull build secrets and push the docker image
       contents: read
     env:
       DATA_GCP_PROJECT: ${{ vars.DATA_GCP_PROJECT }}
@@ -129,12 +130,13 @@ jobs:
             ${{ steps.vars.outputs.DOCKER_REPO }}/api-data/recommendation_v2:latest
 
   deploy-api:
+    name: "Deploy API"
     runs-on: ubuntu-latest
     needs: [setup-job, build-and-push-docker-image]
     environment: ${{ needs.setup-job.outputs.env_name }}
     permissions:
       contents: 'read'
-      id-token: 'write'
+      id-token: 'write' # needed to authenticate to GCP via Workload Identity Federation to deploy to Cloud Run
     outputs:
       # URL of the freshly deployed revision, reachable via its "latest" tag even when
       # no_traffic=true. Consumed by the smoke-test job.
@@ -252,10 +254,10 @@ jobs:
   smoke-test:
     name: "Smoke test"
     needs: [setup-job, deploy-api]
-    uses: ./.github/workflows/api_v2_smoke_test.yml
+    uses: ./.github/workflows/api_v2_smoke_test.yml # zizmor: ignore[self-repository] repo's pinned actionlint-check action (actionlint/v0.3) doesn't support '$/...' syntax yet
     permissions:
       contents: read
-      id-token: write
+      id-token: write # needed to authenticate to GCP via Workload Identity Federation to run the Newman smoke tests
     with:
       TARGET_ENV: ${{ needs.setup-job.outputs.env_name }}
       TARGET_URL: ${{ needs.deploy-api.outputs.url }}
@@ -263,11 +265,12 @@ jobs:
       WORKLOAD_IDENTITY_PRD: ${{ secrets.WORKLOAD_IDENTITY_PRD }}
 
   slack-notification:
+    name: "Slack notification"
     runs-on: ubuntu-latest
     environment: ${{ needs.setup-job.outputs.env_name }}
     needs: [setup-job, deploy-api, smoke-test]
     permissions:
-      id-token: write
+      id-token: write # needed to authenticate to GCP Secret Manager to fetch the Slack bot token
     if: always()
     steps:
       - name: "Connect to Secret Manager"

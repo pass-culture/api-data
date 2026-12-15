@@ -24,6 +24,7 @@ permissions: {}
 
 jobs:
   setup-job:
+    name: "Setup"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,7 +54,7 @@ jobs:
           fi
   deploy-api-compliance:
     needs: setup-job
-    uses: ./.github/workflows/reusable_build_and_deploy_api.yml
+    uses: ./.github/workflows/reusable_build_and_deploy_api.yml # zizmor: ignore[self-repository] repo's pinned actionlint-check action (actionlint/v0.3) doesn't support '$/...' syntax yet
     with:
       API_NAME: "compliance"
       API_SOURCE_PATH: "apps/fraud/compliance/api"
@@ -63,15 +64,16 @@ jobs:
       GCP_EHP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_EHP_WORKLOAD_IDENTITY_PROVIDER }}
       GCP_EHP_SERVICE_ACCOUNT: ${{ secrets.GCP_EHP_SERVICE_ACCOUNT }}
     permissions:
-      id-token: write
-      contents: write
+      id-token: write # needed to authenticate to GCP via Workload Identity Federation for the build/deploy steps
+      contents: write # needed to push the built docker image to the Artifact Registry
   slack-notification:
+    name: "Slack notification"
     runs-on: ubuntu-latest
     environment: ${{ needs.setup-job.outputs.env_name }}
     needs: [deploy-api-compliance, setup-job]
     permissions:
-      id-token: write
-      contents: write
+      id-token: write # needed to authenticate to GCP Secret Manager to fetch the Slack bot token
+      contents: write # kept for parity with the reusable deploy workflow's permissions; not otherwise used here
     if: always()
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0

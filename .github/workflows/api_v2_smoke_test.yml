@@ -19,11 +19,12 @@ permissions: {}
 
 jobs:
   smoke-test:
+    name: "Smoke test"
     runs-on: ubuntu-latest
     environment: ${{ inputs.TARGET_ENV }}
     permissions:
       contents: read
-      id-token: write
+      id-token: write # needed to authenticate to GCP via Workload Identity Federation to run the Newman smoke tests
     env:
       ENV_SHORT_NAME:   ${{ vars.ENV_SHORT_NAME }}
       DATA_GCP_PROJECT: ${{ vars.DATA_GCP_PROJECT }}
