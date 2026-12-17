@@ -16,6 +16,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+import streamlit as st
+
 
 # --- 1. .env loading ---
 DOTENV_PATH = Path(__file__).resolve().parents[1] / ".env"
@@ -54,6 +56,21 @@ def _parse_variant_urls(raw: str) -> dict[str, str]:
 REMOTE_API_URL = os.environ.get("REMOTE_API_URL", "")
 REMOTE_API_VARIANT_URLS = _parse_variant_urls(os.environ.get("REMOTE_API_VARIANT_URLS", ""))
 REMOTE_API_TOKEN = os.environ.get("REMOTE_API_TOKEN", "")
+
+
+def is_local_api_url(api_url: str) -> bool:
+    """Return True if the API URL targets a local server (the only case where the DB is reachable)."""
+    return any(pattern in api_url.lower() for pattern in LOCAL_HOST_PATTERNS)
+
+
+def is_targeting_local_api() -> bool:
+    """Return True if the API currently selected in the app is local.
+
+    Uses the URL typed in the sidebar (session state), falling back to REMOTE_API_URL.
+    Without any URL, the sidebar defaults to localhost, so the API is considered local.
+    """
+    api_url = st.session_state.get("api_base_url") or REMOTE_API_URL
+    return not api_url or is_local_api_url(api_url)
 
 
 # --- 3. BigQuery ---

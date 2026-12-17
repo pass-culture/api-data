@@ -15,7 +15,7 @@ import sys
 
 from streamlit_env_config import DEPLOY_ENV
 from streamlit_env_config import DOTENV_PATH
-from streamlit_env_config import LOCAL_HOST_PATTERNS
+from streamlit_env_config import is_local_api_url
 
 import streamlit as st
 
@@ -120,7 +120,7 @@ def _detect_env(api_url: str) -> str:
     url_lower = api_url.lower()
     deploy_env = DEPLOY_ENV
 
-    if any(pattern in url_lower for pattern in LOCAL_HOST_PATTERNS):
+    if is_local_api_url(api_url):
         return "local"
 
     env = "local"

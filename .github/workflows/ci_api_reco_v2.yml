@@ -11,10 +11,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
   lint:
     name: "Lint (Ruff)"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: "apps/recommendation_v2"
@@ -44,6 +48,8 @@ jobs:
   type-check:
     name: "Type Check (ty)"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: "apps/recommendation_v2"
@@ -73,6 +79,8 @@ jobs:
   marked-tests:
     name: "Verify all tests are marked"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: "apps/recommendation_v2"
@@ -104,6 +112,8 @@ jobs:
   unit-tests:
     name: "Unit Tests"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: "apps/recommendation_v2"
@@ -135,6 +145,8 @@ jobs:
   integration-tests:
     name: "Integration Tests"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: "apps/recommendation_v2"

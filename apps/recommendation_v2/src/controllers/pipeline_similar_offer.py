@@ -14,6 +14,7 @@ from core.offer_resolution import resolve_closest_venues_from_items
 from core.ranking import rank_and_sort_offers_with_vertex
 from core.ranking import reciprocal_rank_fusion
 from core.retrieval import SEMANTIC_RETRIEVAL_SIZE
+from core.retrieval import SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE
 from core.retrieval import build_similar_offer_retrieval_payload
 from core.retrieval import fetch_graph_predictions_from_vertex
 from core.retrieval import fetch_retrieval_predictions_from_vertex
@@ -178,6 +179,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
             search_group_names=search_group_names,
         )
         semantic_payload["size"] = SEMANTIC_RETRIEVAL_SIZE
+        retrieval_payload["size"] = SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE
         coreservation_predictions, semantic_predictions = await asyncio.gather(
             fetch_retrieval_predictions_from_vertex(prediction_payload=retrieval_payload),
             fetch_semantic_retrieval_predictions_from_vertex(prediction_payload=semantic_payload),

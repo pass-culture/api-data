@@ -27,7 +27,7 @@ from components.sidebar import _render_api_url_input
 from services.backend_api_client import fetch_playlist_top_artists
 from services.bigquery_client import fetch_artists_details_batch
 from services.database_service import get_playlist_top_artists_composition
-from streamlit_env_config import LOCAL_HOST_PATTERNS
+from streamlit_env_config import is_local_api_url
 
 from config import settings
 from controllers.pipeline_playlist_top_artists import TOP_ARTISTS_COUNT
@@ -40,11 +40,6 @@ DEFAULT_FILTER_HAS_BOOKABLE_OFFER_IN_MAIN_CATEGORY = True
 DEFAULT_FILTER_MAIN_CATEGORY_MATCHES_SEARCH_GROUP_NAME = True
 
 SEARCH_GROUP_NAMES = [search_group.value for search_group in TopArtistsSearchGroupNameEnum]
-
-
-def _is_local_api_url(api_base_url: str) -> bool:
-    """Return True if the API URL targets a local server (the only case where the DB is reachable)."""
-    return any(pattern in api_base_url.lower() for pattern in LOCAL_HOST_PATTERNS)
 
 
 def main():
@@ -70,7 +65,7 @@ def main():
         score_name = DEFAULT_SCORE_NAME
         discovery_size = DEFAULT_DISCOVERY_SIZE
 
-        if _is_local_api_url(api_base_url):
+        if is_local_api_url(api_base_url):
             filter_has_bookable_offer_in_main_category = st.toggle(
                 "✅ Exclure sans offre réservable dans la catégorie principale",
                 value=DEFAULT_FILTER_HAS_BOOKABLE_OFFER_IN_MAIN_CATEGORY,
@@ -286,7 +281,7 @@ def _fetch_and_display_playlist(
     # 1. Execute HTTP request against the Recommendation API
     api_url = f"{api_base_url.rstrip('/')}/playlist_top_artists/{search_group_name}"
     query_params = {}
-    if _is_local_api_url(api_base_url):
+    if is_local_api_url(api_base_url):
         query_params = {
             "score_name": score_name,
             "discovery_size": discovery_size,
@@ -316,7 +311,7 @@ def _fetch_and_display_playlist(
     response_params = response_data.get("params", {}) or {}
     playlist_artist_ids = response_data.get("playlist_artists", [])
     # The composition breakdown needs direct DB access, only reachable when the API runs locally.
-    is_local_api = _is_local_api_url(api_base_url)
+    is_local_api = is_local_api_url(api_base_url)
     top_artists: list[dict]
     discovery_artists: list[dict]
     if is_local_api:

@@ -13,10 +13,10 @@ from geopy.geocoders import Nominatim
 from services.database_service import get_random_offer
 from services.database_service import get_random_user
 from services.database_service import get_user_metadata
-from streamlit_env_config import LOCAL_HOST_PATTERNS
 from streamlit_env_config import REMOTE_API_TOKEN
 from streamlit_env_config import REMOTE_API_URL
 from streamlit_env_config import REMOTE_API_VARIANT_URLS
+from streamlit_env_config import is_local_api_url
 from streamlit_folium import st_folium
 
 import streamlit as st
@@ -66,9 +66,7 @@ def _render_api_url_input(default_url: str | None = None) -> tuple[str, dict | N
     )
     st.session_state.api_base_url = api_url
 
-    is_local_url = any(pattern in api_url for pattern in LOCAL_HOST_PATTERNS)
-
-    if is_local_url:
+    if is_local_api_url(api_url):
         st.session_state.api_token = ""
         return api_url, None, None
 

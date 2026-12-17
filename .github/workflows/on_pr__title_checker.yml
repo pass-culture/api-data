@@ -11,9 +11,14 @@ on:
       - reopened
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   check:
+    name: "Check PR title"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: Slashgear/action-check-pr-title@76166c63ec0b25cdbe693e5e972e83ca186313fb # v6.0.0
         with:

@@ -19,14 +19,13 @@ from services.logger import logger
 from utils.benchmark import log_execution_time
 
 
-# ISO v1: each retrieval endpoint fetches 150 items; 4 endpoints * 150 = up to 600 items before deduplication.
-PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 150
+# ISO v1: each retrieval endpoint fetches 300 items; 2 endpoints * 300 = up to 600 items before deduplication.
+PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 300
 
-# ISO v1: OfferRetrievalEndpoint uses size=100.
-SIMILAR_OFFER_RETRIEVAL_SIZE = 100
+SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 200
 
-SEMANTIC_RETRIEVAL_SIZE = 200
-
+SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE = 250
+SEMANTIC_RETRIEVAL_SIZE = 250
 
 # ==============================================================================
 # PLAYLIST RECOMMENDATION
@@ -88,6 +87,9 @@ def _build_playlist_recommendation_search_filters(
     if params.is_digital is not None:
         val = 0.0 if params.is_digital else 1.0
         and_conditions.append({"is_geolocated": {"$eq": val}})
+    elif user_context.is_geolocated:
+        # Geolocated users only get physical offers, unless the client explicitly asks for digital ones
+        and_conditions.append({"is_geolocated": {"$eq": 1.0}})
 
     # 4. List mappings (Translate domain fields to Vertex specific fields)
     list_mappings = {
@@ -126,9 +128,7 @@ def build_playlist_recommendation_retrieval_payload(
     if user_context.is_cold_start:
         prediction_payload["model_type"] = "tops"
         # TODO find out which vector column(s) fit best for cold start scenario.
-        prediction_payload["vector_column_name"] = (
-            "booking_number_desc"  # "booking_creation_trend_desc", "booking_release_trend_desc"
-        )
+        prediction_payload["vector_column_name"] = "booking_trend_desc"
         prediction_payload["re_rank"] = 0
     else:
         prediction_payload["model_type"] = "recommendation"
@@ -241,6 +241,24 @@ def _build_creation_trend_tops_retrieval_payload(
     }
 
 
+def _build_booking_trend_tops_retrieval_payload(
+    user_context: UserContext, call_id: str, params: PlaylistRequestParams
+) -> dict[str, Any]:
+    """
+    Builds the tops retrieval payload ranked by recent booking trend.
+
+    ISO v1: BookingTrendRetrievalEndpoint — model_type="tops", vector_column_name="booking_trend_desc".
+    """
+    base = _build_base_playlist_recommendation_payload(user_context, call_id, params)
+
+    return {
+        **base,
+        "model_type": "tops",
+        "vector_column_name": "booking_trend_desc",
+        "re_rank": 0,
+    }
+
+
 def build_all_playlist_recommendation_retrieval_payloads(
     user_context: UserContext, call_id: str, params: PlaylistRequestParams
 ) -> list[dict[str, Any]]:
@@ -248,20 +266,18 @@ def build_all_playlist_recommendation_retrieval_payloads(
     Returns all retrieval payloads to be sent to Vertex AI in parallel.
 
     Mirrors the v1 multi-endpoint strategy:
-    - Cold start (no user history): 1 payload  → tops by booking number only.
-    - Warm start (user has history): 4 payloads → tops * 3 + personalized recommendation.
+    - Cold start (no user history): 1 payload  → tops by booking trend only.
+    - Warm start (user has history): 2 payloads → tops * 1 + personalized recommendation.
 
-    Warm start payload breakdown (each fetches 150 items):
+    Warm start payload breakdown (each fetches 300 items):
     ┌───┬────────────────────────────┬────────────────────────────────────┐
     │ # │ Model Type                 │ vector_column_name                 │
     ├───┼────────────────────────────┼────────────────────────────────────┤
     │ 1 │ recommendation (personal.) │ N/A  (user embedding)              │
-    │ 2 │ tops                       │ booking_number_desc                │
-    │ 3 │ tops                       │ booking_release_trend_desc         │
-    │ 4 │ tops                       │ booking_creation_trend_desc        │
+    │ 2 │ tops                       │ booking_trend__desc                │
     └───┴────────────────────────────┴────────────────────────────────────┘
 
-    Maximum candidate pool before deduplication: 4 * 150 = 600 items.
+    Maximum candidate pool before deduplication: 2 * 300 = 600 items.
 
     Args:
         user_context (UserContext): The contextual data of the current user.
@@ -273,17 +289,15 @@ def build_all_playlist_recommendation_retrieval_payloads(
 
     Example:
         >>> payloads = build_all_playlist_recommendation_retrieval_payloads(user_context, call_id, params)
-        >>> len(payloads)  # 4 for warm start, 1 for cold start
-        4
+        >>> len(payloads)  # 2 for warm start, 1 for cold start
+        2
     """
     if user_context.is_cold_start:
-        return [_build_booking_number_tops_retrieval_payload(user_context, call_id, params)]
+        return [_build_booking_trend_tops_retrieval_payload(user_context, call_id, params)]
 
     return [
         _build_personalized_recommendation_retrieval_payload(user_context, call_id, params),
-        _build_booking_number_tops_retrieval_payload(user_context, call_id, params),
-        _build_release_trend_tops_retrieval_payload(user_context, call_id, params),
-        _build_creation_trend_tops_retrieval_payload(user_context, call_id, params),
+        _build_booking_trend_tops_retrieval_payload(user_context, call_id, params),
     ]
 
 
@@ -337,7 +351,7 @@ async def fetch_all_playlist_recommendation_retrieval_predictions_from_vertex(
         list[RecommendableItem]: A flat, deduplicated list of candidate items from all endpoints.
 
     Example (warm start, 4 payloads):
-        Each endpoint returns up to 150 items → up to 600 raw items → deduplicated output.
+        Each endpoint returns up to 300 items → up to 600 raw items → deduplicated output.
     """
     parallel_results: list[VertexPredictionResult] = await asyncio.gather(
         *[fetch_retrieval_predictions_from_vertex(payload) for payload in retrieval_payloads]
@@ -433,6 +447,8 @@ def _build_similar_offer_search_filters(
     categories: list[CategoryEnum] | None = None,
     subcategories: list[SubcategoryEnum] | None = None,
     search_group_names: list[SearchGroupNameEnum] | None = None,
+    *,
+    exclude_digital_offers: bool = False,
 ) -> dict[str, Any]:
     """
     Builds the filter dictionary required by Vertex AI Vector Search for similar offers.
@@ -444,6 +460,7 @@ def _build_similar_offer_search_filters(
         categories (list[CategoryEnum] | None): A list of categories to filter by.
         subcategories (list[SubcategoryEnum] | None): A list of subcategories to filter by.
         search_group_names (list[SearchGroupNameEnum] | None): A list of search group names to filter by.
+        exclude_digital_offers (bool): Restricts results to physical (geolocated) offers, used for geolocated users.
 
     Returns:
         dict[str, Any]: A dictionary representing the '$and' filter block for Vertex AI.
@@ -452,6 +469,9 @@ def _build_similar_offer_search_filters(
         {"$and": [{"category": {"$in": ["LIVRES", "CINEMA"]}}]}
     """
     and_conditions = []
+
+    if exclude_digital_offers:
+        and_conditions.append({"is_geolocated": {"$eq": 1.0}})
 
     if categories:
         and_conditions.append({"category": {"$in": [c.value for c in categories]}})
@@ -470,7 +490,7 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
     categories: list[CategoryEnum] | None = None,
     subcategories: list[SubcategoryEnum] | None = None,
     search_group_names: list[SearchGroupNameEnum] | None = None,
-    size: int = SIMILAR_OFFER_RETRIEVAL_SIZE,
+    size: int = SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE,
 ) -> dict[str, Any]:
     """
     Constructs the prediction payload for similar offer recommendations.
@@ -482,7 +502,7 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
         categories (list[CategoryEnum] | None): Filter by categories.
         subcategories (list[SubcategoryEnum] | None): Filter by subcategories.
         search_group_names (list[SearchGroupNameEnum] | None): Filter by search groups.
-        size (int): Number of candidates to request. Defaults to SIMILAR_OFFER_RETRIEVAL_SIZE.
+        size (int): Number of candidates to request. Defaults to SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE.
 
     Returns:
         dict[str, Any]: The prediction payload required by Vertex API to retrieve similar items.
@@ -499,18 +519,17 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
         "search_after": None,
     }
 
-    if categories or subcategories or search_group_names:
+    if categories or subcategories or search_group_names or user_context.is_geolocated:
         prediction_payload["params"] = _build_similar_offer_search_filters(
             categories=categories,
             subcategories=subcategories,
             search_group_names=search_group_names,
+            exclude_digital_offers=user_context.is_geolocated,
         )
 
     if item_id is None:
         prediction_payload["model_type"] = "tops"
-        prediction_payload["vector_column_name"] = (
-            "booking_number_desc"  # "booking_creation_trend_desc", "booking_release_trend_desc"
-        )
+        prediction_payload["vector_column_name"] = "booking_number_desc"
         prediction_payload["re_rank"] = 0
     else:
         prediction_payload["model_type"] = "similar_offer"

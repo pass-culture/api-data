@@ -26,16 +26,17 @@ class AnalyticsPlaylistTypeEnum(StrEnum):
         SAME_CATEGORY_GRAPH: Same-category playlist retrieved with the graph model.
         OTHER_CATEGORIES_TWO_TOWER: Cross-category playlist retrieved with the
             "two tower" (coreservation) model.
-        SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF: Same-category playlist built by mixing the
-            "two tower" (coreservation) and semantic retrievals, ranked with RRF.
-            Only used by the CINEMA section in the RRF mix (see the relevant
-            block in ``controllers/pipeline_offer_page_playlists.py`` for details).
+        ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF: Cross-category playlist (all categories,
+            including the offer's own one) built by mixing the "two tower" (coreservation)
+            and semantic retrievals, ranked with RRF. Only used by the CINEMA section
+            (see ``build_similar_offer_playlist_configs`` in
+            ``controllers/pipeline_offer_page_playlists.py`` for details).
     """
 
     SAME_CATEGORY_TWO_TOWER = "sameCategorySimilarOffersTwoTower"
     SAME_CATEGORY_GRAPH = "sameCategorySimilarOffersGraph"
     OTHER_CATEGORIES_TWO_TOWER = "otherCategoriesSimilarOffersTwoTower"
-    SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF = "sameCategorySimilarOffersTwoTowerSemanticRrf"
+    ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF = "allCategoriesSimilarOffersTwoTowerSemanticRrf"
 
 
 class OfferPlaylistTitleEnum(StrEnum):
@@ -49,9 +50,9 @@ class OfferPlaylistTitleEnum(StrEnum):
     changes, update the docs too.
 
     Values:
-        LES_FANS_AIMENT_AUSSI: Same-category playlist (coreservation model). Used
-            for every category as the first playlist, whatever the retrieval
-            strategy used for the other playlist(s).
+        LES_FANS_AIMENT_AUSSI: First playlist for every category. Same-category
+            playlist (coreservation model), except for CINEMA where it is a
+            cross-category playlist (coreservation + semantic, RRF).
         DANS_LA_MEME_CATEGORIE: Same-category playlist (graph model). Used only
             for LIVRES/MUSIQUE, as the second playlist alongside
             ``LES_FANS_AIMENT_AUSSI``.

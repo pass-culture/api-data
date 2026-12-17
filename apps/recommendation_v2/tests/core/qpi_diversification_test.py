@@ -1,4 +1,4 @@
-from core.diversification import apply_qpi_offer_diversification
+from core.qpi_diversification import apply_qpi_offer_diversification
 
 from tests.factories.schemas import EnrichedRecommendableOfferFactory
 

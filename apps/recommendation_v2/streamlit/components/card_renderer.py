@@ -397,4 +397,5 @@ def _build_jinja_render_context(offer: dict, rank_index: int, *, is_duplicate: b
         "short_desc": short_desc,
         "has_ellipsis": has_ellipsis,
         "is_duplicate": is_duplicate,
+        "is_digital": offer.get("isDigital") is True,
     }
