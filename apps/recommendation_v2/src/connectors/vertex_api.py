@@ -149,6 +149,7 @@ class VertexAPI:
                     offer_creation_date=raw_prediction["offer_creation_date"],
                     stock_beginning_date=raw_prediction["stock_beginning_date"],
                     gtl_id=raw_prediction.get("gtl_id", None),
+                    gtl_l1=raw_prediction.get("gtl_l1", None),
                     gtl_l2=raw_prediction.get("gtl_l2", None),
                     gtl_l3=raw_prediction.get("gtl_l3", None),
                     gtl_l4=raw_prediction.get("gtl_l4", None),

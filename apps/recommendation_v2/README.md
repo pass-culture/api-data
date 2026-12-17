@@ -61,6 +61,7 @@ Here is the step-by-step lifecycle of a single request:
 ### 5. 🔀 Diversification (`core/diversification.py`)
 * **The Goal:** Prevent "category fatigue" by ensuring a healthy mix of cultural domains (e.g., mixing manga, cinema, and museum tickets).
 * **Process:** Offers are grouped by category. A prioritized Round-Robin interleaving algorithm shuffles these domains while respecting the initial ML ranking scores.
+* **QPI variant (`core/qpi_diversification.py`):** QPI playlists use a dedicated strategy instead, alternating blocks of at most 3 offers per QPI answer. It is kept separate so it never affects the classic diversification.
 
 ### 6. 📈 Telemetry & Feedback Loop (`core/tracking.py` -> GCP Sink)
 * **The Goal:** Record the exact context of the recommendation for future model training.
@@ -203,6 +204,7 @@ Once started:
 - Open the Streamlit URL in your browser (default: `http://localhost:8501`)
 - In the sidebar, set the **Proxy SOCKS5** field to: `socks5h://localhost:1080`
 - The environment banner at the top of the page confirms which API you are targeting
+- The **Outils locaux** section (e.g. QPI workflow) is hidden, as it only works when the selected API URL is local (localhost)
 
 ### Access remote Swagger UI
 

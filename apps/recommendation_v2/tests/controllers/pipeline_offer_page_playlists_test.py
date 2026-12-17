@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi import status
 
+from controllers.pipeline_offer_page_playlists import ALL_SEARCH_GROUPS
 from controllers.pipeline_offer_page_playlists import build_similar_offer_playlist_configs
 from controllers.pipeline_offer_page_playlists import generate_offer_page_playlists
 from schemas.categories import SearchGroupNameEnum
@@ -64,8 +65,12 @@ class BuildSimilarOfferPlaylistConfigsTest:
         assert len(configs) == 2
         same_type, cross_type = configs
 
-        assert same_type.analytics_playlist_type == AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
-        assert same_type.search_group_names == [SearchGroupNameEnum.CINEMA]
+        assert same_type.analytics_playlist_type == AnalyticsPlaylistTypeEnum.ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF
+        # The RRF playlist is cross-category: every category except NONE, including CINEMA itself.
+        assert same_type.search_group_names == ALL_SEARCH_GROUPS
+        assert SearchGroupNameEnum.CINEMA in same_type.search_group_names
+        assert SearchGroupNameEnum.LIVRES in same_type.search_group_names
+        assert SearchGroupNameEnum.NONE not in same_type.search_group_names
         assert same_type.retrieval_model == SimilarOfferModelChoices.coreservation
         assert same_type.title == OfferPlaylistTitleEnum.LES_FANS_AIMENT_AUSSI
 
@@ -157,9 +162,13 @@ async def test_generate_offer_page_playlists_returns_correct_structure(mocker):
 
     same_type = result.playlists[0]
     assert same_type.title == OfferPlaylistTitleEnum.LES_FANS_AIMENT_AUSSI
-    assert same_type.analytics_playlist_type == AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
+    assert same_type.analytics_playlist_type == AnalyticsPlaylistTypeEnum.ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF
     assert same_type.results == ["offer-1", "offer-2"]
     assert same_type.params.ab_test == "test-variant"
+
+    calls_by_rrf_flag = {call.kwargs["rrf_semantic_mix"]: call.kwargs for call in mock_similar.call_args_list}
+    assert calls_by_rrf_flag[True]["search_group_names"] == ALL_SEARCH_GROUPS
+    assert SearchGroupNameEnum.CINEMA not in calls_by_rrf_flag[False]["search_group_names"]
 
     cross_type = result.playlists[1]
     assert cross_type.title == OfferPlaylistTitleEnum.CA_PEUT_AUSSI_TE_PLAIRE

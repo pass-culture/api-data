@@ -56,8 +56,6 @@ def _make_enriched_offer(
         category="LIVRES_PAPIER",
         subcategory_id="LIVRE_PAPIER",
         search_group_name=search_group_name,
-        gtl_id=None,
-        gtl_label_level_2=None,
         booking_number=0,
         booking_number_last_7_days=0,
         booking_number_last_14_days=0,
@@ -75,23 +73,25 @@ async def test_pipeline_generates_successful_playlist_for_geolocated_user(
     """
     Verifies the end-to-end nominal behaviour for a geolocated user.
 
-    50 digital items (is_geolocated=False, total_offers=1) are returned by the
+    50 single-venue physical items located in Paris are returned by the
     Vertex retrieval mock, bypassing any geospatial DB query via the fast-track.
     The pipeline must produce a non-empty, size-bounded playlist and call tracking.
     """
     user = await EnrichedUserFactory.create_warm()
 
-    digital_items = [
+    physical_items = [
         RecommendableItemFactory.build(
             item_id=f"item-{i}",
             example_offer_id=str(i),
-            is_geolocated=False,
+            is_geolocated=True,
             total_offers=1,
+            example_venue_latitude=48.8566,
+            example_venue_longitude=2.3522,
         )
         for i in range(50)
     ]
 
-    mock_vertex_retrieval[0].return_value = digital_items
+    mock_vertex_retrieval[0].return_value = physical_items
     mock_vertex_ranking[0].side_effect = lambda offers, _ctx: offers
     mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
 
@@ -132,7 +132,7 @@ async def test_pipeline_generates_successful_playlist_without_gps(
     - The geolocated offer ("offer-physical") is absent from the response.
     - from_cache is False.
     """
-    user = await EnrichedUserFactory.create_warm()
+    user = await EnrichedUserFactory.create_warm(user_subscription_latitude=None, user_subscription_longitude=None)
 
     digital_items = [
         RecommendableItemFactory.build(
@@ -514,13 +514,27 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
     with a non-existent user would pollute the training data with non-personalised noise
     and degrade recommendation quality over time.
 
+    The user is geolocated (GPS coordinates provided) so the pipeline doesn't short-circuit
+    on the "neither authenticated nor geolocated" early-return and still exercises the
+    tracking-skip behaviour under test. Since the user is geolocated, mock items must be
+    physical (is_geolocated=True) with venue coordinates, as digital offers are dropped
+    for geolocated users.
+
     Expected behaviour:
     - The pipeline completes successfully and returns a valid RecommendationResponse.
     - log_past_offer_context_to_sink is NOT called.
     """
     unknown_user_id = "non-existent-user-id-99999"
 
-    unauthenticated_items = [RecommendableItemFactory.build(is_geolocated=False, total_offers=1) for _ in range(5)]
+    unauthenticated_items = [
+        RecommendableItemFactory.build(
+            is_geolocated=True,
+            total_offers=1,
+            example_venue_latitude=48.8566,
+            example_venue_longitude=2.3522,
+        )
+        for _ in range(5)
+    ]
     mock_vertex_retrieval[0].return_value = unauthenticated_items
     mock_vertex_ranking[0].side_effect = lambda offers, _ctx: offers
     mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
@@ -528,8 +542,8 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
     response = await generate_playlist_recommendations(
         db=db_session,
         user_id=unknown_user_id,
-        latitude=None,
-        longitude=None,
+        latitude=48.8566,
+        longitude=2.3522,
         params=PlaylistRequestParams(),
     )
 
@@ -543,6 +557,49 @@ async def test_pipeline_skips_tracking_for_unauthenticated_user(
         ),
     )
     response.params.reco_origin = "unknown"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_returns_empty_playlist_for_unauthenticated_and_non_geolocated_user(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that the pipeline short-circuits and returns an empty playlist for a user who is
+    neither authenticated (no profile in EnrichedUser) nor geolocated (no GPS coordinates and
+    no subscription-department fallback).
+
+    Without any identity or location signal, the pipeline has no meaningful basis to personalise
+    or even geographically filter results, so it skips retrieval/ranking/tracking entirely instead
+    of returning generic, potentially irrelevant offers.
+
+    Expected behaviour:
+    - No exception is raised.
+    - The returned playlist is empty.
+    - reco_origin is "unknown".
+    - from_cache is False.
+    - Vertex retrieval, ranking, and tracking are never called.
+    """
+    unknown_user_id = "non-existent-user-id-99999"
+    mock_tracking = mocker.patch("controllers.pipeline_playlist_recommendation.log_past_offer_context_to_sink")
+
+    response = await generate_playlist_recommendations(
+        db=db_session,
+        user_id=unknown_user_id,
+        latitude=None,
+        longitude=None,
+        params=PlaylistRequestParams(),
+    )
+
+    assert isinstance(response, RecommendationResponse)
+    assert response.playlist_recommended_offers == []
+    assert response.params.reco_origin == "unknown"
+    assert response.from_cache is False
+    mock_vertex_retrieval[0].assert_not_called()
+    mock_vertex_ranking[0].assert_not_called()
+    mock_tracking.assert_not_called()
 
 
 @pytest.mark.asyncio

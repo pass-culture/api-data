@@ -45,6 +45,10 @@ def build_similar_offer_playlist_configs(offer_search_group: SearchGroupNameEnum
       playlist (all categories except the offer's own):
         1. "Les fans aiment aussi"   -> same type, coreservation model
         2. "Ca peut aussi te plaire" -> all other types, coreservation model
+    - **CINEMA**: same pattern as any other known category, except that the first
+      playlist mixes coreservation and semantic retrievals (RRF) over *all*
+      categories (except NONE), to allow cross-category similar offers
+      (e.g. a WW2 movie -> other WW2 movies and books on the same topic).
     - **NONE / search_group_name not supplied**: same pattern as any standard category,
       using ``SearchGroupNameEnum.NONE`` as the "same type" category.
 
@@ -88,19 +92,23 @@ def build_similar_offer_playlist_configs(offer_search_group: SearchGroupNameEnum
         search_group for search_group in ALL_SEARCH_GROUPS if search_group != offer_search_group
     ]
 
-    same_type_analytics_playlist_type = (
-        AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
-        if offer_search_group == SearchGroupNameEnum.CINEMA
-        else AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER
-    )
-
-    return [
-        SimilarOfferPlaylistConfig(
+    if offer_search_group == SearchGroupNameEnum.CINEMA:
+        first_playlist_config = SimilarOfferPlaylistConfig(
             title=OfferPlaylistTitleEnum.LES_FANS_AIMENT_AUSSI,
-            analytics_playlist_type=same_type_analytics_playlist_type,
+            analytics_playlist_type=AnalyticsPlaylistTypeEnum.ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF,
+            retrieval_model=SimilarOfferModelChoices.coreservation,
+            search_group_names=list(ALL_SEARCH_GROUPS),
+        )
+    else:
+        first_playlist_config = SimilarOfferPlaylistConfig(
+            title=OfferPlaylistTitleEnum.LES_FANS_AIMENT_AUSSI,
+            analytics_playlist_type=AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER,
             retrieval_model=SimilarOfferModelChoices.coreservation,
             search_group_names=[offer_search_group],
-        ),
+        )
+
+    return [
+        first_playlist_config,
         SimilarOfferPlaylistConfig(
             title=OfferPlaylistTitleEnum.CA_PEUT_AUSSI_TE_PLAIRE,
             analytics_playlist_type=AnalyticsPlaylistTypeEnum.OTHER_CATEGORIES_TWO_TOWER,
@@ -228,7 +236,7 @@ async def generate_offer_page_playlists(
     playlist_generation_tasks = []
     for playlist_config in similar_offer_playlist_configs:
         rrf_semantic_mix = (
-            playlist_config.analytics_playlist_type == AnalyticsPlaylistTypeEnum.SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF
+            playlist_config.analytics_playlist_type == AnalyticsPlaylistTypeEnum.ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF
         )
 
         playlist_generation_tasks.append(
