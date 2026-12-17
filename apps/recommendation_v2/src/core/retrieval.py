@@ -87,6 +87,9 @@ def _build_playlist_recommendation_search_filters(
     if params.is_digital is not None:
         val = 0.0 if params.is_digital else 1.0
         and_conditions.append({"is_geolocated": {"$eq": val}})
+    elif user_context.is_geolocated:
+        # Geolocated users only get physical offers, unless the client explicitly asks for digital ones
+        and_conditions.append({"is_geolocated": {"$eq": 1.0}})
 
     # 4. List mappings (Translate domain fields to Vertex specific fields)
     list_mappings = {
@@ -125,9 +128,7 @@ def build_playlist_recommendation_retrieval_payload(
     if user_context.is_cold_start:
         prediction_payload["model_type"] = "tops"
         # TODO find out which vector column(s) fit best for cold start scenario.
-        prediction_payload["vector_column_name"] = (
-            "booking_trend_desc"
-        )
+        prediction_payload["vector_column_name"] = "booking_trend_desc"
         prediction_payload["re_rank"] = 0
     else:
         prediction_payload["model_type"] = "recommendation"
@@ -446,6 +447,8 @@ def _build_similar_offer_search_filters(
     categories: list[CategoryEnum] | None = None,
     subcategories: list[SubcategoryEnum] | None = None,
     search_group_names: list[SearchGroupNameEnum] | None = None,
+    *,
+    exclude_digital_offers: bool = False,
 ) -> dict[str, Any]:
     """
     Builds the filter dictionary required by Vertex AI Vector Search for similar offers.
@@ -457,6 +460,7 @@ def _build_similar_offer_search_filters(
         categories (list[CategoryEnum] | None): A list of categories to filter by.
         subcategories (list[SubcategoryEnum] | None): A list of subcategories to filter by.
         search_group_names (list[SearchGroupNameEnum] | None): A list of search group names to filter by.
+        exclude_digital_offers (bool): Restricts results to physical (geolocated) offers, used for geolocated users.
 
     Returns:
         dict[str, Any]: A dictionary representing the '$and' filter block for Vertex AI.
@@ -465,6 +469,9 @@ def _build_similar_offer_search_filters(
         {"$and": [{"category": {"$in": ["LIVRES", "CINEMA"]}}]}
     """
     and_conditions = []
+
+    if exclude_digital_offers:
+        and_conditions.append({"is_geolocated": {"$eq": 1.0}})
 
     if categories:
         and_conditions.append({"category": {"$in": [c.value for c in categories]}})
@@ -512,18 +519,17 @@ def build_similar_offer_retrieval_payload(  # noqa: PLR0913
         "search_after": None,
     }
 
-    if categories or subcategories or search_group_names:
+    if categories or subcategories or search_group_names or user_context.is_geolocated:
         prediction_payload["params"] = _build_similar_offer_search_filters(
             categories=categories,
             subcategories=subcategories,
             search_group_names=search_group_names,
+            exclude_digital_offers=user_context.is_geolocated,
         )
 
     if item_id is None:
         prediction_payload["model_type"] = "tops"
-        prediction_payload["vector_column_name"] = (
-            "booking_number_desc"
-        )
+        prediction_payload["vector_column_name"] = "booking_number_desc"
         prediction_payload["re_rank"] = 0
     else:
         prediction_payload["model_type"] = "similar_offer"

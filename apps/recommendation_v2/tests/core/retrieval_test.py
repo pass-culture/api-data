@@ -143,6 +143,25 @@ def test_playlist_filters_is_digital_false_maps_to_geolocated_only():
     assert {"is_geolocated": {"$eq": 1.0}} in conditions
 
 
+def test_playlist_filters_excludes_digital_offers_for_geolocated_user():
+    """Without an explicit is_digital, geolocated users only retrieve physical offers."""
+    user = UserContext(user_id="u", remaining_credit=150.0, latitude=48.8566, longitude=2.3522)
+    conditions = _build_playlist_recommendation_search_filters(user, PlaylistRequestParams())["$and"]
+    assert {"is_geolocated": {"$eq": 1.0}} in conditions
+
+
+def test_playlist_filters_keeps_digital_offers_for_non_geolocated_user():
+    conditions = _build_playlist_recommendation_search_filters(_user(), PlaylistRequestParams())["$and"]
+    assert not any("is_geolocated" in c for c in conditions)
+
+
+def test_playlist_filters_is_digital_takes_precedence_over_user_geolocation():
+    """An explicit is_digital=True from the client wins over the geolocated-user exclusion."""
+    user = UserContext(user_id="u", remaining_credit=150.0, latitude=48.8566, longitude=2.3522)
+    conditions = _build_playlist_recommendation_search_filters(user, PlaylistRequestParams(is_digital=True))["$and"]
+    assert [c for c in conditions if "is_geolocated" in c] == [{"is_geolocated": {"$eq": 0.0}}]
+
+
 def test_playlist_filters_empty_list_fields_are_not_added():
     """Empty lists must not produce a $in [] condition that would match nothing."""
     params = PlaylistRequestParams(categories=[])
@@ -243,9 +262,25 @@ def test_similar_offer_payload_without_item_id_uses_tops_model():
 
 
 def test_similar_offer_payload_omits_params_when_no_filters_provided():
-    """The params key must be omitted entirely (not set to {}) when no category filters are given."""
-    payload = build_similar_offer_retrieval_payload(UserContextFactory.build(), "call-1", item_id="item-1")
+    """The params key must be omitted entirely (not set to {}) when no filters apply to a non-geolocated user."""
+    user = UserContextFactory.build(latitude=None, longitude=None)
+    payload = build_similar_offer_retrieval_payload(user, "call-1", item_id="item-1")
     assert "params" not in payload
+
+
+def test_similar_offer_payload_excludes_digital_offers_for_geolocated_user():
+    """Geolocated users only retrieve physical offers, even without category filters."""
+    user = UserContext(user_id="u", latitude=48.8566, longitude=2.3522)
+    payload = build_similar_offer_retrieval_payload(user, "call-1", item_id="item-1")
+    assert payload["params"] == {"$and": [{"is_geolocated": {"$eq": 1.0}}]}
+
+
+def test_similar_offer_payload_combines_digital_exclusion_with_category_filters():
+    user = UserContext(user_id="u", latitude=48.8566, longitude=2.3522)
+    payload = build_similar_offer_retrieval_payload(user, "call-1", item_id="item-1", categories=[CategoryEnum.LIVRE])
+    assert payload["params"] == {
+        "$and": [{"is_geolocated": {"$eq": 1.0}}, {"category": {"$in": ["LIVRE"]}}],
+    }
 
 
 def test_similar_offer_payload_default_size():

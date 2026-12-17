@@ -9,7 +9,11 @@
     <div class="card-title" title="{{ title }}">{{ title }}</div>
     <div class="card-price">{{ price }}</div>
 
-    {% if dist.value is not none %}
+    {% if is_digital %}
+        <div style="color: #2563eb; font-size: 12px; margin-top: 2px; margin-bottom: 6px; font-weight: 500;">
+            💻 Offre numérique
+        </div>
+    {% elif dist.value is not none %}
         {% if dist.violation %}
             <div style="color: #dc2626; font-size: 12px; margin-top: 2px; margin-bottom: 6px; font-weight: 500;">
                 📍 {{ "%.1f"|format(dist.value) }} km (Trop loin pour ce produit)

@@ -46,20 +46,15 @@ async def test_resolve_fast_tracks_digital_item_without_computing_distance(db_se
 
 
 @pytest.mark.asyncio
-async def test_resolve_drops_digital_item_when_user_is_geolocated(db_session):
-    """Non-geolocated (digital) items are dropped when the user is geolocated."""
+async def test_resolve_keeps_digital_item_when_user_is_geolocated(db_session):
+    """Digital exclusion is done at retrieval time: resolution keeps digital items returned by Vertex."""
     user = UserContext(user_id="u", latitude=_PARIS[0], longitude=_PARIS[1])
-    digital_item = RecommendableItemFactory.build(is_geolocated=False, total_offers=10)
-    physical_item = RecommendableItemFactory.build(
-        is_geolocated=True,
-        total_offers=1,
-        example_venue_latitude=_VERSAILLES[0],
-        example_venue_longitude=_VERSAILLES[1],
-    )
+    item = RecommendableItemFactory.build(is_geolocated=False, total_offers=10)
 
-    result = await resolve_closest_venues_from_items(db_session, [digital_item, physical_item], user)
+    result = await resolve_closest_venues_from_items(db_session, [item], user)
 
-    assert [r.item_id for r in result] == [physical_item.item_id]
+    assert len(result) == 1
+    assert result[0].offer_user_distance is None
 
 
 @pytest.mark.asyncio
@@ -123,10 +118,10 @@ async def test_resolve_drops_multi_venue_item_when_user_has_no_gps(db_session):
 
 
 @pytest.mark.asyncio
-async def test_resolve_sorts_offers_by_distance_and_drops_digital_items(db_session):
+async def test_resolve_sorts_offers_by_distance_with_none_last(db_session):
     """
     The final list is sorted ascending by distance;
-    digital items are dropped since the user is geolocated.
+    offers with no distance (digital items) are treated as inf and sorted last.
     """
     user = UserContext(user_id="u", latitude=_PARIS[0], longitude=_PARIS[1])
 
@@ -146,7 +141,7 @@ async def test_resolve_sorts_offers_by_distance_and_drops_digital_items(db_sessi
 
     result = await resolve_closest_venues_from_items(db_session, [far_item, near_item, digital_item], user)
 
-    assert [r.item_id for r in result] == [near_item.item_id, far_item.item_id]
+    assert [r.item_id for r in result] == [near_item.item_id, far_item.item_id, digital_item.item_id]
 
 
 # ---------------------------------------------------------------------------
