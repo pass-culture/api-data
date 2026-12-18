@@ -31,12 +31,24 @@ class AnalyticsPlaylistTypeEnum(StrEnum):
             and semantic retrievals, ranked with RRF. Only used by the CINEMA section
             (see ``build_similar_offer_playlist_configs`` in
             ``controllers/pipeline_offer_page_playlists.py`` for details).
+        SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF: Deprecated, no longer produced (replaced
+            by ``ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF``). Kept so that responses cached
+            in Redis before the switch can still be deserialized. Can be removed once
+            this version has been deployed in production for at least 24h.
+
+    Warning:
+        Removing a value in the same deployment that stops producing it breaks cache
+        hits: responses cached by the previous version still contain it and fail
+        validation (HTTP 500). Remove it in two steps: first deploy a version that no
+        longer produces the value, then wait at least 24h (the Redis cache is flushed
+        daily at ``REDIS_CACHE_RESET_HOUR``) before deploying its removal.
     """
 
     SAME_CATEGORY_TWO_TOWER = "sameCategorySimilarOffersTwoTower"
     SAME_CATEGORY_GRAPH = "sameCategorySimilarOffersGraph"
     OTHER_CATEGORIES_TWO_TOWER = "otherCategoriesSimilarOffersTwoTower"
     ALL_CATEGORIES_TWO_TOWER_SEMANTIC_RRF = "allCategoriesSimilarOffersTwoTowerSemanticRrf"
+    SAME_CATEGORY_TWO_TOWER_SEMANTIC_RRF = "sameCategorySimilarOffersTwoTowerSemanticRrf"
 
 
 class OfferPlaylistTitleEnum(StrEnum):
