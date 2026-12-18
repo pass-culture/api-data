@@ -22,9 +22,10 @@ from utils.benchmark import log_execution_time
 # ISO v1: each retrieval endpoint fetches 300 items; 2 endpoints * 300 = up to 600 items before deduplication.
 PLAYLIST_RECOMMENDATION_RETRIEVAL_SIZE_PER_ENDPOINT = 300
 
-SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 200
+# ISO v1: OfferRetrievalEndpoint uses size=100.
+SIMILAR_OFFER_CORESERVATION_RETRIEVAL_SIZE = 100
 
-SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE = 250
+SIMILAR_OFFER_CORESERVATION_RRF_SEMANTIC_RETRIEVAL_SIZE = 100
 SEMANTIC_RETRIEVAL_SIZE = 250
 
 # ==============================================================================
