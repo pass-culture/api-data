@@ -110,9 +110,12 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
         select(RecommendableOffers).where(RecommendableOffers.offer_id == offer_id).limit(1)
     )
     reference_offer = offer_query_result.scalar_one_or_none()
-    has_no_fallback_search_group = search_group_names is not None and any(
-                search_group_name in SEARCH_GROUPS_WITH_NO_CORESERVATION_FALLBACK for search_group_name in search_group_names
-            )
+    # Only suppress the fallback when the search is scoped to *exactly one* of LIVRES/MUSIQUE
+    has_no_fallback_search_group = (
+        search_group_names is not None
+        and len(search_group_names) == 1
+        and search_group_names[0] in SEARCH_GROUPS_WITH_NO_CORESERVATION_FALLBACK
+    )
     if not reference_offer:
         if retrieval_model == SimilarOfferModelChoices.coreservation and has_no_fallback_search_group:
             logger.warning(

@@ -3,6 +3,7 @@ import pytest
 from controllers.pipeline_similar_offer import SIMILAR_OFFERS_LIST_MAXIMUM_SIZE
 from controllers.pipeline_similar_offer import generate_similar_offers
 from core.user_context import GeoLocationSource
+from schemas.categories import SearchGroupNameEnum
 from schemas.enriched_offer import EnrichedRecommendableOffer
 from schemas.playlist_recommendation import RecommendationMetadata
 from schemas.playlist_recommendation import RecommendationResponse
@@ -427,6 +428,227 @@ async def test_similar_offer_does_not_fall_back_when_vertex_retrieval_fails(
     mock_generate_playlist.assert_not_called()
     assert response.params.reco_origin == "similar_offer"
     assert response.results == []
+
+
+# ---------------------------------------------------------------------------
+# LIVRES/MUSIQUE no-coreservation-fallback rule (DE-4897)
+# ---------------------------------------------------------------------------
+#
+# Two independent short-circuits share the same `has_no_fallback_search_group` flag:
+#   A) The reference offer is not found in the database (early return, before any
+#      Vertex call) — tested via offer_id="non-existent-offer-id".
+#   B) The reference offer exists but the full pipeline naturally produced zero
+#      results (inside the "Fallback Phase") — tested via empty Vertex predictions.
+#
+# The flag must be True only when `search_group_names` is scoped to *exactly one*
+# of LIVRES/MUSIQUE, and False for every other shape (None, empty, both combined,
+# or part of a larger cross-category list).
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("no_fallback_search_group", [SearchGroupNameEnum.LIVRES, SearchGroupNameEnum.MUSIQUE])
+async def test_similar_offer_suppresses_fallback_when_offer_not_found_and_search_group_is_livres_or_musique_only(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+    no_fallback_search_group,
+):
+    """
+    Verifies short-circuit (A): when the reference offer is not found AND the search
+    is scoped to exactly one of ['LIVRES'] / ['MUSIQUE'], the pipeline returns an
+    empty list immediately, without ever calling Vertex AI.
+    """
+    mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+
+    response = await generate_similar_offers(
+        db=db_session,
+        offer_id="non-existent-offer-id",
+        search_group_names=[no_fallback_search_group],
+    )
+
+    mock_vertex_retrieval[1].assert_not_called()
+    assert response.results == []
+    assert response.params.reco_origin == "similar_offer"
+
+
+@pytest.mark.asyncio
+async def test_similar_offer_does_not_suppress_fallback_when_offer_not_found_and_search_groups_combine_livres_and_musique(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that combining LIVRES and MUSIQUE in the same search does NOT suppress
+    the fallback: the pipeline must still proceed to call Vertex AI (as it does for
+    any other offer-not-found case), instead of short-circuiting to an empty list.
+    """
+    digital_items = [RecommendableItemFactory.build(is_geolocated=False, total_offers=1) for _ in range(5)]
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=digital_items)
+    mock_vertex_ranking[1].side_effect = lambda offers, _ctx: offers
+    mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+
+    await generate_similar_offers(
+        db=db_session,
+        offer_id="non-existent-offer-id",
+        search_group_names=[SearchGroupNameEnum.LIVRES, SearchGroupNameEnum.MUSIQUE],
+    )
+
+    mock_vertex_retrieval[1].assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_similar_offer_does_not_suppress_fallback_when_offer_not_found_and_search_groups_span_other_categories(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that a cross-category search including LIVRES among several other
+    categories (e.g. CINEMA's "other categories" playlist) does NOT suppress the
+    fallback: the pipeline must still proceed to call Vertex AI.
+    """
+    digital_items = [RecommendableItemFactory.build(is_geolocated=False, total_offers=1) for _ in range(5)]
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=digital_items)
+    mock_vertex_ranking[1].side_effect = lambda offers, _ctx: offers
+    mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+
+    await generate_similar_offers(
+        db=db_session,
+        offer_id="non-existent-offer-id",
+        search_group_names=[
+            SearchGroupNameEnum.CINEMA,
+            SearchGroupNameEnum.LIVRES,
+            SearchGroupNameEnum.MUSIQUE,
+            SearchGroupNameEnum.SPECTACLES,
+        ],
+    )
+
+    mock_vertex_retrieval[1].assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("no_fallback_search_group", [SearchGroupNameEnum.LIVRES, SearchGroupNameEnum.MUSIQUE])
+async def test_similar_offer_suppresses_recommendation_fallback_for_livres_or_musique_only_search_group(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+    no_fallback_search_group,
+):
+    """
+    Verifies short-circuit (B): when the reference offer exists but the full pipeline
+    naturally produces zero results, and the search is scoped to exactly one of
+    LIVRES/MUSIQUE, the pipeline returns an empty list WITHOUT delegating to
+    generate_playlist_recommendations.
+    """
+    reference_offer = await RecommendableOffersFactory.create_async(offer_id="offer-ref", item_id="item-ref")
+
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=[], status="success")
+    mock_generate_playlist = mocker.patch(
+        "controllers.pipeline_similar_offer.generate_playlist_recommendations",
+        new_callable=mocker.AsyncMock,
+    )
+    mocker.patch("controllers.pipeline_similar_offer.log_past_offer_context_to_sink")
+
+    response = await generate_similar_offers(
+        db=db_session,
+        offer_id=reference_offer.offer_id,
+        search_group_names=[no_fallback_search_group],
+    )
+
+    mock_generate_playlist.assert_not_called()
+    assert response.results == []
+    assert response.params.reco_origin == "recommendation_fallback"
+
+
+@pytest.mark.asyncio
+async def test_similar_offer_does_not_suppress_recommendation_fallback_when_search_groups_combine_livres_and_musique(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that combining LIVRES and MUSIQUE does NOT suppress the recommendation
+    fallback: generate_playlist_recommendations must still be called and its output
+    returned, exactly like the standard (no-filter) fallback case.
+    """
+    reference_offer = await RecommendableOffersFactory.create_async(offer_id="offer-ref", item_id="item-ref")
+
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=[], status="success")
+
+    fallback_offer_ids = ["fallback-offer-1", "fallback-offer-2"]
+    mock_generate_playlist = mocker.patch(
+        "controllers.pipeline_similar_offer.generate_playlist_recommendations",
+        new_callable=mocker.AsyncMock,
+        return_value=RecommendationResponse(
+            playlist_recommended_offers=fallback_offer_ids,
+            params=RecommendationMetadata(
+                reco_origin="algo",
+                model_origin="playlist-recommendation-model",
+                call_id="fallback-call-id",
+            ),
+        ),
+    )
+
+    response = await generate_similar_offers(
+        db=db_session,
+        offer_id=reference_offer.offer_id,
+        search_group_names=[SearchGroupNameEnum.LIVRES, SearchGroupNameEnum.MUSIQUE],
+    )
+
+    mock_generate_playlist.assert_called_once()
+    assert response.results == fallback_offer_ids
+    assert response.params.reco_origin == "recommendation_fallback"
+
+
+@pytest.mark.asyncio
+async def test_similar_offer_does_not_suppress_recommendation_fallback_for_cross_category_search_groups(
+    db_session,
+    mock_vertex_retrieval,
+    mock_vertex_ranking,
+    mocker,
+):
+    """
+    Verifies that a cross-category search including LIVRES/MUSIQUE among several
+    other categories (e.g. CINEMA's "other categories" playlist) does NOT suppress
+    the recommendation fallback.
+    """
+    reference_offer = await RecommendableOffersFactory.create_async(offer_id="offer-ref", item_id="item-ref")
+
+    mock_vertex_retrieval[1].return_value = VertexPredictionResultFactory.build(predictions=[], status="success")
+
+    fallback_offer_ids = ["fallback-offer-1", "fallback-offer-2"]
+    mock_generate_playlist = mocker.patch(
+        "controllers.pipeline_similar_offer.generate_playlist_recommendations",
+        new_callable=mocker.AsyncMock,
+        return_value=RecommendationResponse(
+            playlist_recommended_offers=fallback_offer_ids,
+            params=RecommendationMetadata(
+                reco_origin="algo",
+                model_origin="playlist-recommendation-model",
+                call_id="fallback-call-id",
+            ),
+        ),
+    )
+
+    response = await generate_similar_offers(
+        db=db_session,
+        offer_id=reference_offer.offer_id,
+        search_group_names=[
+            SearchGroupNameEnum.CINEMA,
+            SearchGroupNameEnum.LIVRES,
+            SearchGroupNameEnum.MUSIQUE,
+            SearchGroupNameEnum.SPECTACLES,
+        ],
+    )
+
+    mock_generate_playlist.assert_called_once()
+    assert response.results == fallback_offer_ids
+    assert response.params.reco_origin == "recommendation_fallback"
 
 
 @pytest.mark.asyncio
