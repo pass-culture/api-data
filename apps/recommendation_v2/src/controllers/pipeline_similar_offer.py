@@ -53,7 +53,7 @@ retrieval_model_to_model_description: dict[SimilarOfferModelChoices, str] = {
 }
 
 
-async def generate_similar_offers(  # noqa: PLR0913, PLR0915
+async def generate_similar_offers(  # noqa: PLR0912, PLR0913, PLR0915
     db: AsyncSession,
     offer_id: str,
     retrieval_model: SimilarOfferModelChoices = SimilarOfferModelChoices.coreservation,
@@ -323,7 +323,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     if is_coreservation_model and len(final_similar_offers) == 0 and not vertex_retrieval_failed:
         if has_no_fallback_search_group:
             logger.warning(
-                "⚠️ No similar offers found with coreservation model. Search group with no fallback, returning empty list.",
+                "⚠️ No similar offers found with coreservation model. Search group with no fallback, returning empty list.",  # noqa: E501
                 extra={
                     "offer_id": offer_id,
                     "latitude": latitude,

@@ -473,7 +473,7 @@ async def test_similar_offer_suppresses_fallback_when_offer_not_found_and_search
 
 
 @pytest.mark.asyncio
-async def test_similar_offer_does_not_suppress_fallback_when_offer_not_found_and_search_groups_combine_livres_and_musique(
+async def test_similar_offer_does_not_suppress_fallback_when_offer_not_found_and_groups_combine_livres_musique(
     db_session,
     mock_vertex_retrieval,
     mock_vertex_ranking,
