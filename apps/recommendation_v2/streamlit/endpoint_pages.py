@@ -37,6 +37,14 @@ ENDPOINT_PAGES: list[EndpointPage] = [
         description="Playlist d'offres personnalisée pour un utilisateur (filtres, géolocalisation).",
     ),
     EndpointPage(
+        path="pages/Slot_Allocation.py",
+        title="Allocation par source",
+        icon="🎰",
+        method="POST",
+        endpoint="/slot_allocation/{user_id}",
+        description="Playlist construite source par source, avec les décisions et propensions de chaque position.",
+    ),
+    EndpointPage(
         path="pages/Similar_Offers.py",
         title="Offres Similaires",
         icon="🔁",

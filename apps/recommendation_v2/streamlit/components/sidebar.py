@@ -172,7 +172,7 @@ def _render_user_metadata_toggle(user_id: str) -> None:
     st.dataframe(pd.DataFrame(metadata_table_rows), use_container_width=True, hide_index=True)
 
 
-def render_playlist_recommendation_sidebar() -> tuple:
+def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False) -> tuple:
     """
     Displays the sidebar and gathers inputs from the user for the playlist recommendation.
 
@@ -210,13 +210,24 @@ def render_playlist_recommendation_sidebar() -> tuple:
 
         # Payload Configuration Blocks
         st.subheader("Filtres et Options (Payload)")
-        payload = _render_playlist_recommendation_payload_filters()
+        payload = _render_playlist_recommendation_payload_filters(include_qpi=not slot_allocation)
+
+        if slot_allocation:
+            st.subheader("Politique d'allocation")
+            payload["model_version"] = st.text_input(
+                "Version du modèle",
+                value="",
+                placeholder="linucb-v1",
+                help="Identifiant de la politique déployée sur le endpoint Vertex.",
+            ).strip()
 
         # Display and action
         st.subheader("Options d'Affichage")
         max_offers_to_fetch = st.number_input(
-            "Nombre d'offres maximum à récupérer", min_value=1, max_value=60, value=20
+            "Nombre d'offres maximum à récupérer", min_value=1, max_value=20 if slot_allocation else 60, value=20
         )
+        if slot_allocation:
+            payload["size"] = max_offers_to_fetch
 
         run_btn = st.button("🚀 Obtenir les Recommandations", type="primary")
 
@@ -502,7 +513,7 @@ def _render_geolocation_inputs() -> tuple:
     return latitude, longitude
 
 
-def _render_playlist_recommendation_payload_filters() -> dict:
+def _render_playlist_recommendation_payload_filters(*, include_qpi: bool = True) -> dict:
     """Renders the expanders for filtering options and builds the json payload."""
     with st.expander("Contraintes Temporelles"):
         start_date_val = st.date_input("Date de début", value=None)
@@ -513,7 +524,7 @@ def _render_playlist_recommendation_payload_filters() -> dict:
         is_duo = st.selectbox("Duo", [None, True, False])
         is_restrained = st.selectbox("Restreint", [True, False, None], index=0)
         is_digital = st.selectbox("Numérique", [None, True, False])
-        is_qpi = st.checkbox("is_qpi (Quiz de pratiques Initial)", value=False)
+        is_qpi = st.checkbox("is_qpi (Quiz de pratiques Initial)", value=False) if include_qpi else False
 
     with st.expander("Contraintes Financières"):
         price_min = st.number_input("Prix Minimum", value=None, min_value=0.0)

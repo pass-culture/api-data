@@ -5,7 +5,9 @@ from config import settings
 from core.user_context import UserContext
 from schemas.enriched_offer import EnrichedRecommendableOffer
 from schemas.playlist_recommendation import PlaylistRequestParams
+from schemas.slot_allocation import SlotDecision
 from schemas.tracking_payload import GCP_SINK_EVENT_TYPE
+from schemas.tracking_payload import SlotTrackingLogPayload
 from schemas.tracking_payload import TrackingLabels
 from schemas.tracking_payload import TrackingLogPayload
 from schemas.tracking_payload import TrackingModelParams
@@ -24,6 +26,7 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
     context_name: str,
     model_description: str,
     input_offer_id: str | None = None,
+    slot_decisions: list[SlotDecision] | None = None,
 ) -> None:
     """
     Formats and logs the full context of the generated recommendation playlist.
@@ -54,6 +57,15 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
         input_offer_id (str | None): The source offer ID used as input (similar_offer context only).
             None for playlist recommendations.
     """
+
+    if slot_decisions is not None and (
+        len(slot_decisions) != len(final_playlist)
+        or any(
+            decision.item_id != offer.item_id or decision.offer_id != offer.offer_id or decision.rank_position != rank
+            for rank, (decision, offer) in enumerate(zip(slot_decisions, final_playlist, strict=True))
+        )
+    ):
+        raise ValueError("Slot decisions must align one-to-one with the displayed playlist")
 
     # --- 1. Compute Shared Context ---
     # We compute these values once outside the loop to optimize performance
@@ -131,4 +143,39 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
             return
 
         # Send to stdout for the GCP Logging Agent to capture
-        logger.info("Past Offer Context", extra=log_payload.model_dump(mode="json"))
+        if slot_decisions is not None:
+            log_payload = SlotTrackingLogPayload.model_validate(
+                {**log_payload.model_dump(), **slot_decisions[rank_index].model_dump()}
+            )
+        try:
+            logger.info("Past Offer Context", extra=log_payload.model_dump(mode="json"))
+        except (OSError, ValueError, RuntimeError) as error:
+            if slot_decisions is None:
+                raise
+            logger.error(
+                "Slot decision logging failed",
+                extra={"call_id": call_id, "item_id": offer.item_id, "error": str(error)},
+            )
+
+
+def log_slot_allocations_to_sink(
+    user_context: UserContext,
+    final_playlist: list[EnrichedRecommendableOffer],
+    params: PlaylistRequestParams,
+    call_id: str,
+    slot_decisions: list[SlotDecision],
+) -> None:
+    """Run after the response; isolate individual sink failures and continue with later items."""
+    try:
+        log_past_offer_context_to_sink(
+            user_context=user_context,
+            final_playlist=final_playlist,
+            params=params,
+            call_id=call_id,
+            reco_origin="bandit",
+            context_name="slot_allocation",
+            model_description="Source-first slot allocation",
+            slot_decisions=slot_decisions,
+        )
+    except (OSError, ValueError, RuntimeError) as error:
+        logger.error("Slot allocation logging failed", extra={"call_id": call_id, "error": str(error)})

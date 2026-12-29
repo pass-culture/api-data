@@ -7,6 +7,8 @@ from http import HTTPStatus
 import requests
 from streamlit_env_config import BACKEND_BASE_URL
 
+from schemas.slot_allocation import SlotAllocationResponse
+
 
 BACKEND_HEADERS = {
     "User-Agent": (
@@ -80,6 +82,21 @@ def fetch_similar_offer_ids(
         offer_ids = data if isinstance(data, list) else []
 
     return offer_ids, response_params.get("reco_origin", "N/A"), response_params.get("model_origin", "N/A")
+
+
+def fetch_slot_allocation(
+    api_url: str,
+    params: dict,
+    payload: dict,
+    proxies: dict | None = None,
+    api_token: str | None = None,
+) -> SlotAllocationResponse:
+    """Fetch and validate the ordered playlist with its per-slot policy decisions."""
+    response = requests.post(
+        api_url, params=params, json=payload, headers=_auth_headers(api_token), proxies=proxies, timeout=120
+    )
+    response.raise_for_status()
+    return SlotAllocationResponse.model_validate_json(response.text)
 
 
 def fetch_offer_page_playlists(

@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from core.user_context import GeoLocationSource
+from schemas.slot_allocation import SlotDecision
 from schemas.vertex_prediction_item import ItemOrigin
 
 
@@ -107,3 +108,7 @@ class TrackingLogPayload(BaseModel):
     offer_extra_data: TrackingOfferExtraData
     recommendation_api_version: int
     ab_test_variant_label: str
+
+
+class SlotTrackingLogPayload(TrackingLogPayload, SlotDecision):
+    """Additive BigQuery contract for slot decisions; legacy tracking rows stay unchanged."""

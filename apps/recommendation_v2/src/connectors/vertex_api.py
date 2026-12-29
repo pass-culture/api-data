@@ -1,9 +1,12 @@
 import traceback
+from collections.abc import Mapping
 
 from fastapi import HTTPException
 from pydantic import BaseModel
 
 from config import settings
+from schemas.slot_allocation import SlotPolicyPrediction
+from schemas.slot_allocation import SlotPolicyRequest
 from schemas.vertex_prediction_item import ItemOrigin
 from schemas.vertex_prediction_item import RecommendableItem
 from services.logger import logger
@@ -57,6 +60,19 @@ class VertexAPI:
     def __init__(self, endpoint_name: str, location: str = "europe-west1"):
         self.endpoint_name = endpoint_name
         self.vertex_infrastructure_service = VertexService(endpoint_name=endpoint_name, location=location)
+
+    async def fetch_slot_allocation(self, request: SlotPolicyRequest) -> SlotPolicyPrediction:
+        """Use the existing transport without hiding failures from the fallback policy."""
+        response = await self.vertex_infrastructure_service.execute_grpc_prediction([request.model_dump(mode="json")])
+        if len(response.predictions) != 1:
+            raise ValueError("Slot policy must return exactly one prediction")
+        raw_prediction = response.predictions[0]
+        if not isinstance(raw_prediction, Mapping):
+            raise ValueError("Slot policy prediction must be an object")
+        prediction = dict(raw_prediction)
+        if isinstance(prediction.get("probabilities"), Mapping):
+            prediction["probabilities"] = dict(prediction["probabilities"])
+        return SlotPolicyPrediction.model_validate(prediction)
 
     def get_item_origin(self, model_type: str) -> ItemOrigin:
         """Deduce item_origin from model_type and the current endpoint.

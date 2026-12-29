@@ -76,6 +76,13 @@ class UserContext:
     remaining_credit: float = 150.0  # Business logic: theoretical OR initial
     # TODO: is 150.0 the right default value here? It was 300.0 in the previous code
 
+    # Populated once the data-gcp feature contract is available; None means missing, not a zero vector.
+    device: str | None = None
+    country: str | None = None
+    two_tower_embedding: list[float] | None = None
+    semantic_embedding_last_5: list[float] | None = None
+    diversity_state: dict[str, float] | None = None
+
     # --- Geographical Context ---
     latitude: float | None = None
     longitude: float | None = None

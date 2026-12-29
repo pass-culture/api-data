@@ -9,6 +9,83 @@ This service acts as the core recommendation engine for the pass Culture platfor
 Once the server is running, interactive API documentation is available at:
 👉 `<uri-api>/docs` (Swagger UI)
 
+### Source-first slot allocation
+
+`POST /slot_allocation/{user_id}` is an uncached, opt-in alternative; the existing
+playlist endpoint is unchanged. It uses the same authentication and location
+query parameters. Example body:
+
+```json
+{"model_version": "linucb-v1", "size": 20}
+```
+
+The usual playlist filters are supported, except QPI. The response contains a fresh
+UUID v4 `call_id` and ordered `items` with item/offer IDs, zero-based
+`rank_position`, source decision, propensity and context snapshot.
+Keep `call_id` unchanged in api-data; clients echo it as `reco_call_id` in Firebase.
+
+The API reads the existing `enriched_user_mv` Postgres model and extends
+`UserContext`. Device, country, Two-Tower embedding, last-five-interactions mean
+semantic embedding and diversity state are explicitly `null` until data-gcp
+implements their feature contract; they are not fabricated or calculated here.
+`hour` is the current UTC hour.
+
+Each slot selects a source before fetching its items. Current arms reuse the
+existing retrieval payloads: `booking_trend_desc` and, for warm users,
+`user_based`. A source is loaded lazily once per request. Failed, empty, exhausted
+or duplicate-only sources are removed, and the same slot is retried against the
+remaining arms. Already-booked items and duplicate item/offer IDs are excluded.
+Shorter or empty playlists are valid when sources run out.
+
+The dependency `get_slot_policy_client` returns the existing `VertexAPI` adapter
+and can be replaced with an in-process implementation of `fetch_slot_allocation`.
+The custom Vertex endpoint receives a single instance containing `call_id`,
+`model_version` (the requested policy route), and the exact `context_snapshot`.
+It must return one prediction:
+
+```json
+{
+  "arm_id": "user_based",
+  "probabilities": {"user_based": 0.75, "booking_trend_desc": 0.25},
+  "model_version": "linucb-v1"
+}
+```
+
+Probabilities must cover exactly the eligible arms, be finite and nonnegative,
+sum to one (within floating-point tolerance), and give the selected arm positive
+probability. A different returned model version is a policy failure.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `VERTEX_SLOT_ALLOCATION_ENDPOINT_NAME` | empty | Custom endpoint display name; missing configuration triggers fallback |
+| `SLOT_ALLOCATION_POLICY_TIMEOUT` | `0.3` | Total policy call budget in seconds, including endpoint discovery |
+| `SLOT_ALLOCATION_DATABASE_TIMEOUT` | `1.0` | Each user-feature/source-resolution DB operation budget |
+| `SLOT_ALLOCATION_SOURCE_TIMEOUT` | `2.0` | Each source retrieval budget |
+| `SLOT_ALLOCATION_FALLBACK` | `uniform` | `uniform` random or deterministic `default` source |
+| `SLOT_ALLOCATION_DEFAULT_ARM` | `booking_trend_desc` | Preferred fallback arm; uniform if it is ineligible |
+
+Policy timeouts, transport errors and invalid predictions produce an explicitly
+logged fallback. Fallback decisions record `fallback:uniform` or `fallback:default`
+as their actual model version, and use probabilities over eligible arms only.
+Postgres timeouts return HTTP 503 rather than silently fabricating features.
+
+**BigQuery/data-gcp contract coordination required:** slot decisions extend the
+existing tracking sink schema with `item_id`, `rank_position`, `arm_id`,
+`eligible_arms`, `propensity`, `model_version`, UTC `timestamp`, and the exact typed
+`context_snapshot` sent to the model. Existing tracking payloads stay unchanged.
+Provision these additive sink columns in data-gcp before enabling this route in
+production. FastAPI background tasks emit one row per displayed item after the
+response; sink failures are reported without failing the response. This is
+best-effort delivery, not a durable queue or an ingestion guarantee.
+Reward policy and its weights remain exclusively in data-gcp.
+
+In Streamlit, open **Allocation par source**, select a user and location/filters,
+enter the deployed policy's **Version du modèle**, and request 1-20 offers.
+The page displays the same offer carousel as the other routes, in playlist order,
+plus a per-position table of selected/eligible sources, propensity and actual
+model version (including fallbacks). The full response expander exposes `call_id`
+and every context snapshot for debugging. QPI is intentionally unavailable here.
+
 ---
 
 ## 🚨 Coding Standards & Best Practices
