@@ -109,8 +109,31 @@ The page displays the same offer carousel as the other routes, in playlist order
 plus a per-position table of selected/eligible sources, propensity and actual
 model version (including fallbacks). The full response expander exposes `call_id`
 and every context snapshot for debugging. QPI is intentionally unavailable here.
+Set **Point de départ** to **Offre (similaires)** to call the similar offer route
+below with an input offer and the selected user.
+
+#### Similar offer slot allocation
+
+`POST /slot_allocation/similar_offer/{offer_id}?user_id=...` allocates slots from
+an input offer. It takes the same `location` query parameters and returns the same
+response as the user route. The body accepts `model_version`, `size`,
+`categories`, `subcategories`, `search_group_names`, `device`, `country` and
+`is_authenticated`.
+
+The offer is resolved to its item, which seeds all three arms. `user_based` is
+Two-Tower **item-to-item** here (the `/similar_offers` coreservation model), so it
+does not require a user embedding. The input offer and item are never returned.
+An offer that is not recommendable masks every arm and only tops fills the slots;
+the response is empty if the only requested search group is books or music.
+
+Rows are logged with `context: "slot_allocation_item"`, the input offer in
+`offer_origin_ids`, and `input_offer_id`, `input_item_id` and
+`input_search_group_name` in `context_snapshot` (all null on the user route).
+**data-gcp only reads `slot_allocation`, so these rows are not used for training
+until its decision model is updated.**
 
 ---
+
 
 ## 🚨 Coding Standards & Best Practices
 

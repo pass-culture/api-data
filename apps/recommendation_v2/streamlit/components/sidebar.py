@@ -172,9 +172,34 @@ def _render_user_metadata_toggle(user_id: str) -> None:
     st.dataframe(pd.DataFrame(metadata_table_rows), use_container_width=True, hide_index=True)
 
 
-def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False) -> tuple:
+def render_slot_start_point() -> str | None:
+    """
+    Displays the slot allocation starting point selector.
+
+    Returns:
+    - str | None: the input offer ID (possibly empty) in similar offer mode, None in user mode.
+    """
+    with st.sidebar:
+        start_point = st.radio("Point de départ", ["Utilisateur", "Offre (similaires)"], horizontal=True)
+        if start_point == "Utilisateur":
+            return None
+
+        st.markdown("**Sélection de l'offre**")
+        st.session_state.slot_offer_id = st.text_input(
+            "Identifiant de l'offre source",
+            value=st.session_state.get("slot_offer_id", SWAGGER_UI_EXAMPLE_OFFER_ID),
+            label_visibility="collapsed",
+            placeholder="26429343",
+        )
+        _render_random_offer_button(session_key="slot_offer_id")
+        return st.session_state.slot_offer_id.strip()
+
+
+def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False, offer_seeded: bool = False) -> tuple:
     """
     Displays the sidebar and gathers inputs from the user for the playlist recommendation.
+
+    `offer_seeded` restricts the filters to those of the similar offer slot allocation route.
 
     Returns:
     - tuple: (user_id, params dict, payload dict, max_offers_to_fetch,
@@ -210,7 +235,11 @@ def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False) -> 
 
         # Payload Configuration Blocks
         st.subheader("Filtres et Options (Payload)")
-        payload = _render_playlist_recommendation_payload_filters(include_qpi=not slot_allocation)
+        payload = (
+            _render_similar_offer_filters()
+            if offer_seeded
+            else _render_playlist_recommendation_payload_filters(include_qpi=not slot_allocation)
+        )
 
         if slot_allocation:
             st.subheader("Politique d'allocation")

@@ -23,12 +23,14 @@ from config import settings
 from connectors.vertex_api import VertexAPI
 from connectors.vertex_api import VertexPredictionResult
 from controllers import pipeline_slot_allocation as pipeline
+from controllers.pipeline_slot_allocation import generate_similar_offer_slot_allocations
 from controllers.pipeline_slot_allocation import generate_slot_allocations
 from controllers.pipeline_slot_allocation import get_slot_policy_client
 from controllers.pipeline_slot_allocation import select_slot_arm
 from core.tracking import log_slot_allocations_to_sink
 from models.mab_user_features import MabUserFeatures
 from models.user import EnrichedUser
+from schemas.slot_allocation import SimilarOfferSlotAllocationRequest
 from schemas.slot_allocation import SlotAllocationRequest
 from schemas.slot_allocation import SlotPolicyPrediction
 from schemas.slot_allocation import SlotPolicyRequest
@@ -289,8 +291,8 @@ async def test_rrf_failure_falls_back_to_default_then_uniform(dependencies, mock
 
 
 async def test_probabilities_cover_every_eligible_arm(dependencies, mocker):
-    _, policy, *_ = dependencies
-    mocker.patch.object(pipeline, "_build_sources", return_value=({arm: {} for arm in ARMS}, {}))
+    _, policy, retrieval, *_ = dependencies
+    mocker.patch.object(pipeline, "_build_sources", return_value=({arm: (retrieval, {}) for arm in ARMS}, {}))
     probabilities = dict(zip(ARMS, (0.2, 0.3, 0.5), strict=True))
     policy.fetch_slot_allocation.side_effect = lambda request: predict(
         request, probabilities=probabilities, arm_id="graph_embedding"
@@ -479,3 +481,99 @@ async def test_route_accepts_existing_json_filters(dependencies):
 async def test_request_validation_rejects_invalid_inputs(invalid):
     with pytest.raises(ValidationError):
         SlotAllocationRequest.model_validate({"model_version": "linucb-v1", **invalid})
+
+
+def seed_rows(db, *, known=True, search_group_name="CINEMA"):
+    reference = Mock(item_id="item-seed", venue_latitude=48.8, venue_longitude=2.3) if known else None
+    db.execute.side_effect = [
+        Mock(scalar_one_or_none=Mock(return_value=reference)),
+        Mock(scalar_one_or_none=Mock(return_value=search_group_name)),
+    ]
+
+
+@pytest.fixture
+def item_sources(dependencies, mocker):
+    retrieval = dependencies[2]
+    return {
+        "user_based": retrieval,
+        **{
+            arm: mocker.patch(
+                f"controllers.pipeline_slot_allocation.{name}",
+                new_callable=AsyncMock,
+                return_value=retrieval.return_value,
+            )
+            for arm, name in (
+                ("graph_embedding", "fetch_graph_predictions_from_vertex"),
+                ("gemma_vector_search", "fetch_semantic_retrieval_predictions_from_vertex"),
+            )
+        },
+    }
+
+
+async def run_item_pipeline(dependencies, **kwargs):
+    db, policy, *_ = dependencies
+    params = SimilarOfferSlotAllocationRequest(model_version="linucb-v1", **kwargs)
+    return await generate_similar_offer_slot_allocations(db, "seed", "user-1", params, policy, None, None)
+
+
+@pytest.mark.parametrize("arm", ARMS)
+async def test_every_arm_is_eligible_and_seeded_by_the_input_item(dependencies, records, item_sources, arm):
+    db, policy, _, _, resolver = dependencies
+    seed_rows(db)
+    # The item seeds every arm, so no user embedding is required.
+    records[MabUserFeatures].two_tower_status = "missing"
+    policy.fetch_slot_allocation.side_effect = lambda request: predict(request, arm_id=arm)
+    seed_offer = EnrichedRecommendableOfferFactory.build(item_id="item-seed", offer_id="seed")
+    resolver.return_value = [seed_offer, offer("a")]
+    _, _, offers, decisions = await run_item_pipeline(dependencies, size=1)
+
+    assert [item.item_id for item in offers] == ["item-a"]
+    assert decisions[0].arm_id == arm
+    assert decisions[0].eligible_arms == list(ARMS)
+    assert decisions[0].propensity == pytest.approx(1 / 3)
+    snapshot = decisions[0].context_snapshot
+    assert (snapshot.input_offer_id, snapshot.input_item_id, snapshot.input_search_group_name) == (
+        "seed",
+        "item-seed",
+        "CINEMA",
+    )
+    for name, fetch in item_sources.items():
+        assert fetch.await_count == (1 if name == arm else 0)
+    payload = item_sources[arm].await_args.args[0]
+    assert (payload["model_type"], payload["offer_id"]) == ("similar_offer", "item-seed")
+
+
+@pytest.mark.parametrize(("group", "served"), [("CINEMA", True), ("LIVRES", False)])
+async def test_unknown_offer_masks_arms_and_only_serves_tops_outside_books(dependencies, item_sources, group, served):
+    db, policy, *_ = dependencies
+    seed_rows(db, known=False)
+    _, _, offers, decisions = await run_item_pipeline(dependencies, size=1, search_group_names=[group])
+    policy.fetch_slot_allocation.assert_not_awaited()
+    item_sources["graph_embedding"].assert_not_awaited()
+    assert len(offers) == int(served)
+    if served:
+        assert_fallback(decisions[0], "rrf", "no_eligible_arms")
+        assert item_sources["user_based"].await_args.args[0]["model_type"] == "tops"
+
+
+async def test_similar_offer_route_logs_item_rows_apart_from_the_user_route(dependencies, item_sources, mocker):
+    db, policy, *_ = dependencies
+    seed_rows(db)
+    mocker.patch.object(settings, "ENABLE_TRACKING_LOGS", new=True)
+    info = mocker.patch("core.tracking.logger.info")
+    application = FastAPI()
+    application.include_router(router)
+    application.dependency_overrides[get_database_session] = lambda: db
+    application.dependency_overrides[get_slot_policy_client] = lambda: policy
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as http:
+        response = await http.post(
+            "/slot_allocation/similar_offer/seed?user_id=user-1",
+            json={"modelVersion": "linucb-v1", "size": 1, "isAuthenticated": True},
+        )
+    assert response.status_code == 200
+    assert response.json()["playlist_recommended_offers"] == ["offer-a"]
+    row = info.call_args.kwargs["extra"]
+    assert row["context_extra_data"]["context"] == "slot_allocation_item"
+    assert row["context_extra_data"]["offer_origin_ids"] == "seed"
+    assert row["context_snapshot"]["input_item_id"] == "item-seed"
+    assert row["is_authenticated"] is True

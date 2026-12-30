@@ -5,6 +5,7 @@ from config import settings
 from core.user_context import UserContext
 from schemas.enriched_offer import EnrichedRecommendableOffer
 from schemas.playlist_recommendation import PlaylistRequestParams
+from schemas.slot_allocation import SimilarOfferSlotAllocationRequest
 from schemas.slot_allocation import SlotDecision
 from schemas.tracking_payload import GCP_SINK_EVENT_TYPE
 from schemas.tracking_payload import SlotTrackingLogPayload
@@ -20,7 +21,7 @@ from services.logger import logger
 def log_past_offer_context_to_sink(  # noqa: PLR0913
     user_context: UserContext,
     final_playlist: list[EnrichedRecommendableOffer],
-    params: PlaylistRequestParams | None,
+    params: PlaylistRequestParams | SimilarOfferSlotAllocationRequest | None,
     call_id: str,
     reco_origin: str,
     context_name: str,
@@ -160,12 +161,14 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
             )
 
 
-def log_slot_allocations_to_sink(
+def log_slot_allocations_to_sink(  # noqa: PLR0913
     user_context: UserContext,
     final_playlist: list[EnrichedRecommendableOffer],
-    params: PlaylistRequestParams,
+    params: PlaylistRequestParams | SimilarOfferSlotAllocationRequest,
     call_id: str,
     slot_decisions: list[SlotDecision],
+    context_name: str = "slot_allocation",
+    input_offer_id: str | None = None,
 ) -> None:
     """Run after the response; isolate individual sink failures and continue with later items."""
     try:
@@ -175,7 +178,8 @@ def log_slot_allocations_to_sink(
             params=params,
             call_id=call_id,
             reco_origin="bandit",
-            context_name="slot_allocation",
+            context_name=context_name,
+            input_offer_id=input_offer_id,
             model_description="Source-first slot allocation",
             slot_decisions=slot_decisions,
         )

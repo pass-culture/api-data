@@ -42,7 +42,7 @@ ENDPOINT_PAGES: list[EndpointPage] = [
         icon="🎰",
         method="POST",
         endpoint="/slot_allocation/{user_id}",
-        description="Playlist construite source par source, avec les décisions et propensions de chaque position.",
+        description="Playlist construite source par source, depuis un utilisateur ou une offre, avec les décisions.",
     ),
     EndpointPage(
         path="pages/Similar_Offers.py",

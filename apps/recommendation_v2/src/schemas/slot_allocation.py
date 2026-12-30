@@ -10,7 +10,11 @@ from pydantic import Field
 from pydantic import FiniteFloat
 from pydantic import computed_field
 from pydantic import model_validator
+from pydantic.alias_generators import to_camel
 
+from schemas.categories import CategoryEnum
+from schemas.categories import SearchGroupNameEnum
+from schemas.categories import SubcategoryEnum
 from schemas.playlist_recommendation import PlaylistRequestParams
 
 
@@ -18,17 +22,28 @@ ArmId = Literal["user_based", "gemma_vector_search", "graph_embedding"]
 Probability = Annotated[FiniteFloat, Field(ge=0, le=1)]
 
 
-class SlotAllocationRequest(PlaylistRequestParams):
-    model_config = ConfigDict(extra="forbid")
-
+class SlotRequestFields(BaseModel):
     size: int = Field(default=20, ge=1, le=20, strict=True)
     model_version: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_.-]+$")
-    is_qpi: Literal[False] = False
-    qpi_answers: None = None
     device: str | None = Field(default=None, min_length=1, max_length=64)
     country: str | None = Field(default=None, min_length=1, max_length=64)
     # Asserted by the calling backend; a user ID alone does not prove authentication.
     is_authenticated: bool = Field(default=False, strict=True)
+
+
+class SlotAllocationRequest(SlotRequestFields, PlaylistRequestParams):
+    model_config = ConfigDict(extra="forbid")
+
+    is_qpi: Literal[False] = False
+    qpi_answers: None = None
+
+
+class SimilarOfferSlotAllocationRequest(SlotRequestFields):
+    model_config = ConfigDict(extra="forbid", alias_generator=to_camel, populate_by_name=True)
+
+    categories: list[CategoryEnum] | None = None
+    subcategories: list[SubcategoryEnum] | None = None
+    search_group_names: list[SearchGroupNameEnum] | None = None
 
 
 class SlotContextSnapshot(BaseModel):
@@ -50,6 +65,10 @@ class SlotContextSnapshot(BaseModel):
     semantic_status: str | None
     diversity_status: str | None
     feature_as_of: str | None
+    # Seed of the similar offer route; null on the user route.
+    input_offer_id: str | None = None
+    input_item_id: str | None = None
+    input_search_group_name: str | None = None
     rank_position: int = Field(ge=1)
     displayed_item_ids: list[str]
     eligible_arms: list[ArmId]

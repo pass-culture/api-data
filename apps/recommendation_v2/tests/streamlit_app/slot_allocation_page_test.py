@@ -1,11 +1,13 @@
 import importlib.util
 import json
+import sys
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock
 
+import pandas  # noqa: F401 - preloaded so the sys.modules patches never unload numpy
 import pytest
 import requests
 from pydantic import ValidationError
@@ -109,9 +111,16 @@ def page(mocker, allocation_response):
             "api-token",
         )
     )
+    start_point = Mock(return_value=None)
+    offer_source = Mock()
     stub_module(mocker, "components", __path__=[])
-    stub_module(mocker, "components.card_renderer", show_recommendations=cards)
-    stub_module(mocker, "components.sidebar", render_playlist_recommendation_sidebar=sidebar)
+    stub_module(mocker, "components.card_renderer", show_recommendations=cards, show_similar_offer_source=offer_source)
+    stub_module(
+        mocker,
+        "components.sidebar",
+        render_playlist_recommendation_sidebar=sidebar,
+        render_slot_start_point=start_point,
+    )
     stub_module(mocker, "components.env_banner", render_env_banner=Mock())
     stub_module(mocker, "components.request_debug", render_request_debug=Mock())
     stub_module(mocker, "services.backend_api_client", fetch_slot_allocation=fetch)
@@ -123,7 +132,7 @@ def test_page_displays_ordered_cards_and_policy_decisions(page):
     app, fetch, cards, sidebar = page
     app.run()
     assert not app.exception
-    sidebar.assert_called_once_with(slot_allocation=True)
+    sidebar.assert_called_once_with(slot_allocation=True, offer_seeded=False)
     fetch.assert_called_once_with(
         "https://recommendation.test/slot_allocation/user-1",
         {"latitude": 48.8, "longitude": 2.3},
@@ -142,6 +151,19 @@ def test_page_displays_ordered_cards_and_policy_decisions(page):
     assert table["Motif de repli"].fillna("").tolist() == ["", "policy_failure"]
     assert "repli" in app.warning[0].value
     assert any("call-1" in element.value for element in app.text)
+
+
+def test_page_calls_the_similar_offer_route_in_offer_mode(page, mocker):
+    app, fetch, _, sidebar = page
+    mocker.patch.object(sys.modules["components.sidebar"], "render_slot_start_point", return_value="offer/1")
+    app.run()
+    assert not app.exception
+    sidebar.assert_called_once_with(slot_allocation=True, offer_seeded=True)
+    assert fetch.call_args.args[:2] == (
+        "https://recommendation.test/slot_allocation/similar_offer/offer%2F1",
+        {"latitude": 48.8, "longitude": 2.3, "user_id": "user-1"},
+    )
+    assert "non recommandable" in app.info[0].value
 
 
 def test_page_handles_empty_playlist(page):
