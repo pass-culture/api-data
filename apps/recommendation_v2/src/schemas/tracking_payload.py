@@ -72,6 +72,7 @@ class TrackingLogPayload(BaseModel):
 
     # --- Execution Metadata ---
     call_id: str
+    reco_call_id: str
     context: str
     context_extra_data: TrackingRequestExtraData
     date: datetime

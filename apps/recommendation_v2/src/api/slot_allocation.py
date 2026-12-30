@@ -34,4 +34,4 @@ async def allocate_slots(
         latitude, longitude = PRESET_LOCATION_TO_GEOGRAPHIC_COORDINATES_MAPPING[location.preset_location]
     call_id, user, offers, decisions = await generate_slot_allocations(db, user_id, params, client, latitude, longitude)
     background_tasks.add_task(log_slot_allocations_to_sink, user, offers, params, call_id, decisions)
-    return SlotAllocationResponse(call_id=call_id, items=decisions)
+    return SlotAllocationResponse(reco_call_id=call_id, call_id=call_id, items=decisions)

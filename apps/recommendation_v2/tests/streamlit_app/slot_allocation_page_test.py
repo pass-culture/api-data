@@ -35,24 +35,28 @@ def allocation_response():
         two_tower_embedding=None,
         semantic_embedding_last_5=None,
         diversity_state=None,
-        rank_position=0,
+        rank_position=1,
         displayed_item_ids=[],
         eligible_arms=["user_based", "booking_trend_desc"],
     )
     return SlotAllocationResponse(
+        reco_call_id="call-1",
         call_id="call-1",
         items=[
             SlotDecision(
                 item_id=f"item-{index}",
                 offer_id=offer_id,
-                rank_position=index,
+                rank_position=index + 1,
                 arm_id="user_based",
                 eligible_arms=context.eligible_arms,
                 propensity=0.5,
                 model_version="linucb-v1" if index == 0 else "fallback:uniform",
                 timestamp=datetime.now(UTC),
                 context_snapshot=context.model_copy(
-                    update={"rank_position": index, "displayed_item_ids": ["item-0"] if index else []}
+                    update={
+                        "rank_position": index + 1,
+                        "displayed_item_ids": ["item-0"] if index == 0 else ["item-0", "item-1"],
+                    }
                 ),
             )
             for index, offer_id in enumerate(["offer-z", "offer-a"])
@@ -120,7 +124,7 @@ def test_page_displays_ordered_cards_and_policy_decisions(page):
 
 def test_page_handles_empty_playlist(page):
     app, fetch, cards, _ = page
-    fetch.return_value = SlotAllocationResponse(call_id="call-empty", items=[])
+    fetch.return_value = SlotAllocationResponse(reco_call_id="call-empty", call_id="call-empty", items=[])
     app.run()
     assert not app.exception
     assert "Aucune offre" in app.warning[0].value

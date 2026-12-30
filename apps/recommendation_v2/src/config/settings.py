@@ -99,7 +99,15 @@ SLOT_ALLOCATION_DEFAULT_ARM: str = os.environ.get("SLOT_ALLOCATION_DEFAULT_ARM",
 
 if SLOT_ALLOCATION_FALLBACK not in ("uniform", "default"):
     raise RuntimeError("SLOT_ALLOCATION_FALLBACK must be 'uniform' or 'default'")
-if SLOT_ALLOCATION_DEFAULT_ARM not in ("user_based", "booking_trend_desc"):
+if SLOT_ALLOCATION_DEFAULT_ARM not in (
+    "two_tower_user_item",
+    "two_tower_item_item",
+    "gemma_vector_search",
+    "graph_embedding",
+    "trending",
+    "user_based",
+    "booking_trend_desc",
+):
     raise RuntimeError("SLOT_ALLOCATION_DEFAULT_ARM is not a supported source")
 if any(
     not 0 < timeout < float("inf")

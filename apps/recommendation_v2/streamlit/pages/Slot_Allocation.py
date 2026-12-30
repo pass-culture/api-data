@@ -65,11 +65,11 @@ def main():
         st.warning(f"{fallback_count} position(s) utilisent la politique de repli.")
 
     st.subheader("Décisions par position")
-    st.caption("Positions affichées à partir de 1 ; rank_position reste indexé à partir de 0 dans la réponse API.")
+    st.caption("Positions affichées à partir de 1 ; rank_position suit le même contrat dans la réponse API.")
     st.dataframe(
         [
             {
-                "Position": item.rank_position + 1,
+                "Position": item.rank_position,
                 "Item ID": item.item_id,
                 "Offre ID": item.offer_id,
                 "Source": item.arm_id,

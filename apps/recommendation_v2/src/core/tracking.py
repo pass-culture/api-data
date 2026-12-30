@@ -61,7 +61,9 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
     if slot_decisions is not None and (
         len(slot_decisions) != len(final_playlist)
         or any(
-            decision.item_id != offer.item_id or decision.offer_id != offer.offer_id or decision.rank_position != rank
+            decision.item_id != offer.item_id
+            or decision.offer_id != offer.offer_id
+            or decision.rank_position != rank + 1
             for rank, (decision, offer) in enumerate(zip(slot_decisions, final_playlist, strict=True))
         )
     ):
@@ -89,6 +91,7 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
             labels=TrackingLabels(event_type=GCP_SINK_EVENT_TYPE),
             # --- Execution Metadata ---
             call_id=call_id,
+            reco_call_id=call_id,
             context=f"{context_name}:{offer.item_origin}",
             context_extra_data=request_extra_data,
             date=current_utc_date,
@@ -114,7 +117,7 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
             offer_subcategory_id=offer.subcategory_id,
             offer_item_rank=offer.item_rank,
             offer_item_score=offer.item_score,
-            offer_order=rank_index,  # Critical for understanding ranking performance
+            offer_order=rank_index + 1 if slot_decisions is not None else rank_index,
             offer_venue_id=None,
             offer_creation_date=offer.offer_creation_date,
             offer_stock_beginning_date=offer.stock_beginning_date,

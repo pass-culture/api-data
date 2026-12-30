@@ -91,7 +91,7 @@ def _snapshot(user: UserContext, eligible_arms: list[ArmId], decisions: list[Slo
         two_tower_embedding=user.two_tower_embedding,
         semantic_embedding_last_5=user.semantic_embedding_last_5,
         diversity_state=user.diversity_state,
-        rank_position=len(decisions),
+        rank_position=len(decisions) + 1,
         displayed_item_ids=[decision.item_id for decision in decisions],
         eligible_arms=eligible_arms,
     )
@@ -161,7 +161,7 @@ async def generate_slot_allocations(
         if not payloads:
             break
         snapshot = _snapshot(user, list(payloads), decisions)
-        request = SlotPolicyRequest(call_id=call_id, model_version=params.model_version, context_snapshot=snapshot)
+        request = SlotPolicyRequest(reco_call_id=call_id, model_version=params.model_version, context_snapshot=snapshot)
         prediction = await select_slot_arm(client, request)
         arm = prediction.arm_id
         if arm not in queues:
@@ -182,7 +182,7 @@ async def generate_slot_allocations(
             SlotDecision(
                 item_id=offer.item_id,
                 offer_id=offer.offer_id,
-                rank_position=len(decisions),
+                rank_position=len(decisions) + 1,
                 arm_id=arm,
                 eligible_arms=snapshot.eligible_arms,
                 propensity=prediction.probabilities[arm],

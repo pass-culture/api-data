@@ -12,7 +12,15 @@ from pydantic import model_validator
 from schemas.playlist_recommendation import PlaylistRequestParams
 
 
-ArmId = Literal["user_based", "booking_trend_desc"]
+ArmId = Literal[
+    "two_tower_user_item",
+    "two_tower_item_item",
+    "gemma_vector_search",
+    "graph_embedding",
+    "trending",
+    "user_based",
+    "booking_trend_desc",
+]
 Probability = Annotated[FiniteFloat, Field(ge=0, le=1)]
 
 
@@ -40,7 +48,7 @@ class SlotContextSnapshot(BaseModel):
     two_tower_embedding: list[FiniteFloat] | None
     semantic_embedding_last_5: list[FiniteFloat] | None
     diversity_state: dict[str, FiniteFloat] | None
-    rank_position: int = Field(ge=0)
+    rank_position: int = Field(ge=1)
     displayed_item_ids: list[str]
     eligible_arms: list[ArmId] = Field(min_length=1)
 
@@ -48,9 +56,14 @@ class SlotContextSnapshot(BaseModel):
 class SlotPolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    call_id: str
+    reco_call_id: str
     model_version: str
     context_snapshot: SlotContextSnapshot
+
+    @property
+    def call_id(self) -> str:
+        """Legacy compatibility alias; new integrations must use reco_call_id."""
+        return self.reco_call_id
 
 
 class SlotPolicyPrediction(BaseModel):
@@ -66,7 +79,7 @@ class SlotDecision(BaseModel):
 
     item_id: str
     offer_id: str
-    rank_position: int = Field(ge=0)
+    rank_position: int = Field(ge=1)
     arm_id: ArmId
     eligible_arms: list[ArmId] = Field(min_length=1)
     propensity: Probability = Field(gt=0)
@@ -86,5 +99,6 @@ class SlotDecision(BaseModel):
 
 
 class SlotAllocationResponse(BaseModel):
-    call_id: str
+    reco_call_id: str
+    call_id: str | None = None
     items: list[SlotDecision]

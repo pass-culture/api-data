@@ -98,7 +98,7 @@ async def test_source_first_decisions_use_postgres_context_and_remove_exhausted_
     db.get.assert_awaited_once_with(EnrichedUser, "user-1")
     assert user.bookings_count == 3
     assert [offer.item_id for offer in offers] == ["item-a", "item-b", "item-c"]
-    assert [decision.rank_position for decision in decisions] == [0, 1, 2]
+    assert [decision.rank_position for decision in decisions] == [1, 2, 3]
     assert [decision.propensity for decision in decisions] == [0.5, 0.5, 1.0]
     assert [decision.arm_id for decision in decisions] == ["user_based", "user_based", "booking_trend_desc"]
     assert trace.mock_calls[0][0] == "policy"
@@ -261,7 +261,7 @@ async def test_background_logging_emits_one_validated_row_per_item_and_continues
         row = SlotTrackingLogPayload.model_validate_json(json.dumps(invocation.kwargs["extra"]))
         assert row.call_id == call_id
         assert row.user_id == "user-1"
-        assert row.rank_position == row.offer_order == index
+        assert row.rank_position == row.offer_order == index + 1
         assert row.item_id == offers[index].item_id
         assert row.context_snapshot == decisions[index].context_snapshot
         assert row.propensity == decisions[index].propensity
@@ -278,7 +278,7 @@ async def test_route_generates_fresh_decisions_and_defers_logging(dependencies, 
         response = await http.post("/slot_allocation/user-1", json={"model_version": "linucb-v1", "size": 2})
     assert response.status_code == 200
     result = response.json()
-    assert set(result) == {"call_id", "items"}
+    assert set(result) == {"reco_call_id", "call_id", "items"}
     assert len(result["items"]) == 2
     tracking.assert_called_once()
     assert tracking.call_args.args[3] == result["call_id"]
