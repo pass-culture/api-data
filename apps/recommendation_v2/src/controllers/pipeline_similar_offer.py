@@ -37,22 +37,23 @@ from services.logger import logger
 
 
 SIMILAR_OFFERS_LIST_MAXIMUM_SIZE = 20
-# Search groups with no coreservation fallback to tops, neither to 'user' recommendation 
+# Search groups with no coreservation fallback to tops, neither to 'user' recommendation
 SEARCH_GROUPS_WITH_NO_CORESERVATION_FALLBACK: frozenset[SearchGroupNameEnum] = frozenset(
     {SearchGroupNameEnum.LIVRES, SearchGroupNameEnum.MUSIQUE}
 )
 retrieval_model_to_recommendation_origin: dict[SimilarOfferModelChoices, str] = {
-        SimilarOfferModelChoices.coreservation: "similar_offer",
-        SimilarOfferModelChoices.graph: "graph",
-        SimilarOfferModelChoices.semantic: "semantic",
-    }
+    SimilarOfferModelChoices.coreservation: "similar_offer",
+    SimilarOfferModelChoices.graph: "graph",
+    SimilarOfferModelChoices.semantic: "semantic",
+}
 retrieval_model_to_model_description: dict[SimilarOfferModelChoices, str] = {
-        SimilarOfferModelChoices.coreservation: settings.VERTEX_SIMILAR_OFFER_MODEL_DESCRIPTION,
-        SimilarOfferModelChoices.graph: settings.VERTEX_GRAPH_RETRIEVAL_MODEL_DESCRIPTION,
-        SimilarOfferModelChoices.semantic: settings.VERTEX_SEMANTIC_RETRIEVAL_MODEL_DESCRIPTION,
-    }
+    SimilarOfferModelChoices.coreservation: settings.VERTEX_SIMILAR_OFFER_MODEL_DESCRIPTION,
+    SimilarOfferModelChoices.graph: settings.VERTEX_GRAPH_RETRIEVAL_MODEL_DESCRIPTION,
+    SimilarOfferModelChoices.semantic: settings.VERTEX_SEMANTIC_RETRIEVAL_MODEL_DESCRIPTION,
+}
 
-async def generate_similar_offers(  # noqa: PLR0913, PLR0915
+
+async def generate_similar_offers(  # noqa: PLR0912, PLR0913, PLR0915
     db: AsyncSession,
     offer_id: str,
     retrieval_model: SimilarOfferModelChoices = SimilarOfferModelChoices.coreservation,
@@ -124,18 +125,18 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
             )
             recommendation_origin = retrieval_model_to_recommendation_origin[retrieval_model]
             return SimilarOfferResponse(
-                    results=[],
-                    params=RecommendationMetadata(
-                        reco_origin=recommendation_origin,
-                        model_origin=settings.SIMILAR_OFFER_MODEL_CONTEXT,
-                        call_id=call_id,
-                        ab_test=settings.AB_TEST_VARIANT_LABEL,
-                    ),
-                )
+                results=[],
+                params=RecommendationMetadata(
+                    reco_origin=recommendation_origin,
+                    model_origin=settings.SIMILAR_OFFER_MODEL_CONTEXT,
+                    call_id=call_id,
+                    ab_test=settings.AB_TEST_VARIANT_LABEL,
+                ),
+            )
         else:
             logger.warning(
-            "Offer not found in recommendable offers table. Falling back to 'tops' model.",
-            extra={"offer_id": offer_id},
+                "Offer not found in recommendable offers table. Falling back to 'tops' model.",
+                extra={"offer_id": offer_id},
             )
         reference_item_id = None
     else:
@@ -322,7 +323,7 @@ async def generate_similar_offers(  # noqa: PLR0913, PLR0915
     if is_coreservation_model and len(final_similar_offers) == 0 and not vertex_retrieval_failed:
         if has_no_fallback_search_group:
             logger.warning(
-                "⚠️ No similar offers found with coreservation model. Search group with no fallback, returning empty list.",
+                "⚠️ No similar offers found with coreservation model. Search group with no fallback, returning empty list.",  # noqa: E501
                 extra={
                     "offer_id": offer_id,
                     "latitude": latitude,
