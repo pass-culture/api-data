@@ -20,8 +20,10 @@ query parameters. Example body:
 ```
 
 The usual playlist filters are supported, except QPI. The response contains a fresh
-UUID v4 `call_id` and ordered `items` with item/offer IDs, zero-based
-`rank_position`, source decision, propensity and context snapshot.
+UUID v4 `call_id`, `reco_call_id`, and `playlist_recommended_offers`: an ordered list
+of resolved offer IDs, as in the playlist endpoint. It also contains ordered
+`items` with item/offer IDs, one-based `rank_position`, source decision, propensity
+and context snapshot. Items without a resolvable offer are not returned.
 Keep `call_id` unchanged in api-data; clients echo it as `reco_call_id` in Firebase.
 
 The API reads the existing `enriched_user_mv` Postgres model and extends

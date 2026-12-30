@@ -50,6 +50,7 @@ def allocation_response():
                 arm_id="user_based",
                 eligible_arms=context.eligible_arms,
                 propensity=0.5,
+                selection_probabilities={"user_based": 0.5, "booking_trend_desc": 0.5},
                 model_version="linucb-v1" if index == 0 else "fallback:uniform",
                 timestamp=datetime.now(UTC),
                 context_snapshot=context.model_copy(

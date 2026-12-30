@@ -1,3 +1,4 @@
+import math
 from typing import Annotated
 from typing import Literal
 from typing import Self
@@ -7,6 +8,7 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import FiniteFloat
+from pydantic import computed_field
 from pydantic import model_validator
 
 from schemas.playlist_recommendation import PlaylistRequestParams
@@ -72,6 +74,15 @@ class SlotPolicyPrediction(BaseModel):
     arm_id: ArmId
     probabilities: dict[ArmId, Probability]
     model_version: str = Field(min_length=1)
+    decision_type: Literal["bandit", "fallback"] = "bandit"
+    fallback_source: str | None = None
+    fallback_reason: str | None = None
+
+    @model_validator(mode="after")
+    def validate_fallback_metadata(self) -> Self:
+        if self.decision_type == "fallback" and (not self.fallback_source or not self.fallback_reason):
+            raise ValueError("Fallback predictions require fallback_source and fallback_reason")
+        return self
 
 
 class SlotDecision(BaseModel):
@@ -80,16 +91,38 @@ class SlotDecision(BaseModel):
     item_id: str
     offer_id: str
     rank_position: int = Field(ge=1)
-    arm_id: ArmId
+    arm_id: ArmId | None = None
     eligible_arms: list[ArmId] = Field(min_length=1)
-    propensity: Probability = Field(gt=0)
+    propensity: Probability | None = Field(default=None, gt=0)
+    selection_probabilities: dict[ArmId, Probability] | None = None
     model_version: str = Field(min_length=1)
     timestamp: AwareDatetime
     context_snapshot: SlotContextSnapshot
+    decision_type: Literal["bandit", "fallback"] = "bandit"
+    fallback_source: str | None = None
+    fallback_reason: str | None = None
 
     @model_validator(mode="after")
-    def validate_decision_context(self) -> Self:
-        if self.arm_id not in self.eligible_arms or len(set(self.eligible_arms)) != len(self.eligible_arms):
+    def validate_decision_context(self) -> Self:  # noqa: PLR0912
+        if self.decision_type == "bandit":
+            if self.arm_id is None or self.propensity is None or self.selection_probabilities is None:
+                raise ValueError("Bandit decisions require arm, propensity and selection probabilities")
+            if self.arm_id not in self.eligible_arms or len(set(self.eligible_arms)) != len(self.eligible_arms):
+                raise ValueError("Selected arm must belong to unique eligible arms")
+            if set(self.selection_probabilities) != set(self.eligible_arms):
+                raise ValueError("Selection probabilities must cover exactly eligible arms")
+            if not math.isclose(sum(self.selection_probabilities.values()), 1.0, rel_tol=0, abs_tol=1e-6):
+                raise ValueError("Selection probabilities must sum to one")
+            if not math.isclose(self.selection_probabilities[self.arm_id], self.propensity, abs_tol=1e-6):
+                raise ValueError("Logged propensity must match the selected-arm probability")
+            if self.fallback_source is not None or self.fallback_reason is not None:
+                raise ValueError("Bandit decisions cannot contain fallback metadata")
+        else:
+            if self.arm_id is not None or self.propensity is not None or self.selection_probabilities is not None:
+                raise ValueError("Fallback decisions must leave bandit fields null")
+            if not self.fallback_source or not self.fallback_reason:
+                raise ValueError("Fallback decisions require fallback_source and fallback_reason")
+        if len(set(self.eligible_arms)) != len(self.eligible_arms):
             raise ValueError("Selected arm must belong to unique eligible arms")
         if self.context_snapshot.eligible_arms != self.eligible_arms:
             raise ValueError("Logged eligibility must match the model context")
@@ -102,3 +135,8 @@ class SlotAllocationResponse(BaseModel):
     reco_call_id: str
     call_id: str | None = None
     items: list[SlotDecision]
+
+    @computed_field
+    @property
+    def playlist_recommended_offers(self) -> list[str]:
+        return [item.offer_id for item in self.items]

@@ -100,7 +100,10 @@ async def test_source_first_decisions_use_postgres_context_and_remove_exhausted_
     assert [offer.item_id for offer in offers] == ["item-a", "item-b", "item-c"]
     assert [decision.rank_position for decision in decisions] == [1, 2, 3]
     assert [decision.propensity for decision in decisions] == [0.5, 0.5, 1.0]
-    assert [decision.arm_id for decision in decisions] == ["user_based", "user_based", "booking_trend_desc"]
+    assert [decision.arm_id for decision in decisions] == ["user_based", "user_based", "trending"]
+    for decision in decisions:
+        assert decision.selection_probabilities is not None
+        assert set(decision.selection_probabilities) == set(decision.eligible_arms)
     assert trace.mock_calls[0][0] == "policy"
     assert trace.mock_calls[1][0] == "retrieve"
     assert booked_filter.await_count == 2
@@ -113,7 +116,7 @@ async def test_source_first_decisions_use_postgres_context_and_remove_exhausted_
         assert decision.timestamp.utcoffset().total_seconds() == 0
     snapshot = decisions[2].context_snapshot
     assert snapshot.displayed_item_ids == ["item-a", "item-b"]
-    assert snapshot.eligible_arms == ["booking_trend_desc"]
+    assert snapshot.eligible_arms == ["trending"]
     assert snapshot.device is snapshot.country is snapshot.two_tower_embedding is None
     assert snapshot.semantic_embedding_last_5 is snapshot.diversity_state is None
     assert snapshot.remaining_credit == 75
@@ -128,37 +131,51 @@ async def test_unavailable_source_is_excluded_before_retrying_same_slot(dependen
         retrieval.side_effect = [TimeoutError(), retrieval.return_value]
     _, _, _, decisions = await run_pipeline(dependencies, size=1)
     assert len(decisions) == 1
-    assert decisions[0].arm_id == "booking_trend_desc"
-    assert decisions[0].eligible_arms == ["booking_trend_desc"]
-    assert decisions[0].propensity == 1
-    assert policy.fetch_slot_allocation.await_count == 2
+    assert decisions[0].arm_id is None
+    assert decisions[0].propensity is None
+    assert decisions[0].decision_type == "fallback"
+    assert decisions[0].fallback_source == "rrf"
+    assert policy.fetch_slot_allocation.await_count == 1
 
 
 async def test_cold_start_only_exposes_tops_and_never_uses_missing_embeddings(dependencies):
     db, policy, *_ = dependencies
     db.get.return_value.user_is_embedded = False
     _, _, _, decisions = await run_pipeline(dependencies, size=1)
-    assert decisions[0].eligible_arms == ["booking_trend_desc"]
+    assert decisions[0].eligible_arms == ["trending"]
     assert policy.fetch_slot_allocation.await_args.args[0].context_snapshot.two_tower_embedding is None
 
 
-@pytest.mark.parametrize(("mode", "expected_propensity"), [("uniform", 0.5), ("default", 1.0)])
-async def test_policy_timeout_falls_back_only_over_eligible_arms(dependencies, mocker, mode, expected_propensity):
+async def test_warm_user_exposes_available_three_retrieval_arms(dependencies):
+    db, _policy, *_ = dependencies
+    db.get.return_value.two_tower_embedding = [0.1, 0.2]
+    db.get.return_value.semantic_embedding_last_5 = [0.3, 0.4]
+    _, _, _, decisions = await run_pipeline(dependencies, size=1)
+    assert set(decisions[0].eligible_arms) == {
+        "two_tower_user_item",
+        "gemma_vector_search",
+        "graph_embedding",
+        "trending",
+    }
+
+
+@pytest.mark.parametrize("mode", ["uniform", "default"])
+async def test_policy_timeout_falls_back_to_rrf(dependencies, mocker, mode):
     _, policy, *_ = dependencies
     mocker.patch.object(settings, "SLOT_ALLOCATION_POLICY_TIMEOUT", 0.001)
     mocker.patch.object(settings, "SLOT_ALLOCATION_FALLBACK", mode)
-    mocker.patch.object(settings, "SLOT_ALLOCATION_DEFAULT_ARM", "booking_trend_desc")
+    mocker.patch.object(settings, "SLOT_ALLOCATION_DEFAULT_ARM", "trending")
 
     async def stalled(request):
         await asyncio.sleep(10)
 
     policy.fetch_slot_allocation.side_effect = stalled
     _, _, _, decisions = await run_pipeline(dependencies, size=1)
-    assert decisions[0].propensity == expected_propensity
-    assert decisions[0].arm_id in decisions[0].eligible_arms
+    assert decisions[0].propensity is None
+    assert decisions[0].arm_id is None
+    assert decisions[0].decision_type == "fallback"
+    assert decisions[0].fallback_source == "rrf"
     assert decisions[0].model_version == f"fallback:{mode}"
-    if mode == "default":
-        assert decisions[0].arm_id == "booking_trend_desc"
 
 
 async def test_ineligible_default_degrades_to_uniform(dependencies, mocker):
@@ -168,17 +185,18 @@ async def test_ineligible_default_degrades_to_uniform(dependencies, mocker):
     mocker.patch.object(settings, "SLOT_ALLOCATION_DEFAULT_ARM", "user_based")
     policy.fetch_slot_allocation.side_effect = TimeoutError()
     _, _, _, decisions = await run_pipeline(dependencies, size=1)
-    assert decisions[0].arm_id == "booking_trend_desc"
-    assert decisions[0].propensity == 1
-    assert decisions[0].model_version == "fallback:uniform"
+    assert decisions[0].arm_id is None
+    assert decisions[0].propensity is None
+    assert decisions[0].fallback_source == "rrf"
+    assert decisions[0].decision_type == "fallback"
 
 
 @pytest.mark.parametrize(
     "changes",
     [
         {"probabilities": {"user_based": 1.0}},
-        {"probabilities": {"user_based": 0.2, "booking_trend_desc": 0.2}},
-        {"probabilities": {"user_based": 0.0, "booking_trend_desc": 1.0}},
+        {"probabilities": {"user_based": 0.2, "trending": 0.2}},
+        {"probabilities": {"user_based": 0.0, "trending": 1.0}},
         {"model_version": "wrong-policy"},
     ],
 )
@@ -188,7 +206,7 @@ async def test_invalid_policy_output_is_logged_and_falls_back(dependencies, mock
     request = policy.fetch_slot_allocation.await_args.args[0]
     prediction = SlotPolicyPrediction(
         arm_id="user_based",
-        probabilities={"user_based": 0.5, "booking_trend_desc": 0.5},
+        probabilities={"user_based": 0.5, "trending": 0.5},
         model_version="linucb-v1",
     ).model_copy(update=changes)
     policy.fetch_slot_allocation.side_effect = None
@@ -196,7 +214,7 @@ async def test_invalid_policy_output_is_logged_and_falls_back(dependencies, mock
     warning = mocker.patch("controllers.pipeline_slot_allocation.logger.warning")
     result = await select_slot_arm(policy, request)
     assert result.model_version == "fallback:uniform"
-    assert result.probabilities == {"user_based": 0.5, "booking_trend_desc": 0.5}
+    assert result.probabilities == {"user_based": 0.5, "trending": 0.5}
     warning.assert_called_once()
     assert decisions
 
@@ -265,6 +283,7 @@ async def test_background_logging_emits_one_validated_row_per_item_and_continues
         assert row.item_id == offers[index].item_id
         assert row.context_snapshot == decisions[index].context_snapshot
         assert row.propensity == decisions[index].propensity
+        assert row.selection_probabilities == decisions[index].selection_probabilities
 
 
 async def test_route_generates_fresh_decisions_and_defers_logging(dependencies, mocker):
@@ -278,10 +297,27 @@ async def test_route_generates_fresh_decisions_and_defers_logging(dependencies, 
         response = await http.post("/slot_allocation/user-1", json={"model_version": "linucb-v1", "size": 2})
     assert response.status_code == 200
     result = response.json()
-    assert set(result) == {"reco_call_id", "call_id", "items"}
+    assert set(result) == {"reco_call_id", "call_id", "items", "playlist_recommended_offers"}
     assert len(result["items"]) == 2
+    assert result["playlist_recommended_offers"] == ["offer-a", "offer-b"]
+    assert result["playlist_recommended_offers"] == [item["offer_id"] for item in result["items"]]
     tracking.assert_called_once()
     assert tracking.call_args.args[3] == result["call_id"]
+
+
+async def test_route_returns_empty_offer_list_when_no_items_resolve(dependencies, mocker):
+    db, policy, _, _, resolver = dependencies
+    resolver.return_value = []
+    application = FastAPI()
+    application.include_router(router)
+    application.dependency_overrides[get_database_session] = lambda: db
+    application.dependency_overrides[get_slot_policy_client] = lambda: policy
+    mocker.patch("api.slot_allocation.log_slot_allocations_to_sink")
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as http:
+        response = await http.post("/slot_allocation/user-1", json={"model_version": "linucb-v1", "size": 2})
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["playlist_recommended_offers"] == []
 
 
 async def test_route_accepts_existing_json_filters(dependencies):
