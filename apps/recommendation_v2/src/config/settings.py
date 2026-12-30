@@ -90,6 +90,34 @@ VERTEX_RANKING_ENDPOINT_NAME: str = os.environ.get("VERTEX_RANKING_ENDPOINT_NAME
 
 VERTEX_PREDICTION_TIMEOUT: float = float(os.environ.get("VERTEX_PREDICTION_TIMEOUT", "10.0" if IS_LOCAL else "2.0"))
 
+VERTEX_SLOT_ALLOCATION_ENDPOINT_NAME: str = os.environ.get(
+    "VERTEX_SLOT_ALLOCATION_ENDPOINT_NAME", "contextual_mab_policy_stg"
+)
+SLOT_ALLOCATION_POLICY_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_POLICY_TIMEOUT", "0.3"))
+SLOT_ALLOCATION_DATABASE_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_DATABASE_TIMEOUT", "1.0"))
+SLOT_ALLOCATION_SOURCE_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_SOURCE_TIMEOUT", "2.0"))
+SLOT_ALLOCATION_FALLBACK: str = os.environ.get("SLOT_ALLOCATION_FALLBACK", "uniform")
+SLOT_ALLOCATION_DEFAULT_ARM: str = os.environ.get("SLOT_ALLOCATION_DEFAULT_ARM", "booking_trend_desc")
+
+if SLOT_ALLOCATION_FALLBACK not in ("uniform", "default"):
+    raise RuntimeError("SLOT_ALLOCATION_FALLBACK must be 'uniform' or 'default'")
+if SLOT_ALLOCATION_DEFAULT_ARM not in (
+    "user_based",
+    "gemma_vector_search",
+    "graph_embedding",
+    "booking_trend_desc",
+):
+    raise RuntimeError("SLOT_ALLOCATION_DEFAULT_ARM is not a supported source")
+if any(
+    not 0 < timeout < float("inf")
+    for timeout in (
+        SLOT_ALLOCATION_POLICY_TIMEOUT,
+        SLOT_ALLOCATION_DATABASE_TIMEOUT,
+        SLOT_ALLOCATION_SOURCE_TIMEOUT,
+    )
+):
+    raise RuntimeError("Slot allocation timeouts must be positive finite seconds")
+
 # Human-readable descriptions logged to BigQuery via the tracking sink.
 VERTEX_GRAPH_RETRIEVAL_MODEL_DESCRIPTION: str = os.environ.get(
     "VERTEX_GRAPH_RETRIEVAL_MODEL_DESCRIPTION", "Similar offers based on graph retrieval."

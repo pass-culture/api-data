@@ -22,6 +22,7 @@ from api.playlist_recommendation import router as playlist_router
 from api.playlist_top_artists import router as playlist_top_artists_router
 from api.similar_artists import router as similar_artists_router
 from api.similar_offer import router as similar_offer_router
+from api.slot_allocation import router as slot_allocation_router
 from config import settings
 from middleware.gcp_trace import GCPTraceMiddleware
 from services.db import async_db_engine
@@ -179,6 +180,7 @@ app.include_router(health_check_router, tags=["Health"])
 app.include_router(similar_offer_router, tags=["Similar Offers"], dependencies=api_token_dependencies)
 app.include_router(offer_page_playlists_router, tags=["Offer Page Playlists"], dependencies=api_token_dependencies)
 app.include_router(playlist_router, tags=["Recommendations"], dependencies=api_token_dependencies)
+app.include_router(slot_allocation_router, tags=["Recommendations"], dependencies=api_token_dependencies)
 app.include_router(similar_artists_router, tags=["Similar Artists"], dependencies=api_token_dependencies)
 app.include_router(playlist_top_artists_router, tags=["Playlist Top Artists"], dependencies=api_token_dependencies)
 if __name__ == "__main__":  # pragma: no cover

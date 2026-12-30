@@ -172,9 +172,34 @@ def _render_user_metadata_toggle(user_id: str) -> None:
     st.dataframe(pd.DataFrame(metadata_table_rows), use_container_width=True, hide_index=True)
 
 
-def render_playlist_recommendation_sidebar() -> tuple:
+def render_slot_start_point() -> str | None:
+    """
+    Displays the slot allocation starting point selector.
+
+    Returns:
+    - str | None: the input offer ID (possibly empty) in similar offer mode, None in user mode.
+    """
+    with st.sidebar:
+        start_point = st.radio("Point de départ", ["Utilisateur", "Offre (similaires)"], horizontal=True)
+        if start_point == "Utilisateur":
+            return None
+
+        st.markdown("**Sélection de l'offre**")
+        st.session_state.slot_offer_id = st.text_input(
+            "Identifiant de l'offre source",
+            value=st.session_state.get("slot_offer_id", SWAGGER_UI_EXAMPLE_OFFER_ID),
+            label_visibility="collapsed",
+            placeholder="26429343",
+        )
+        _render_random_offer_button(session_key="slot_offer_id")
+        return st.session_state.slot_offer_id.strip()
+
+
+def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False, offer_seeded: bool = False) -> tuple:
     """
     Displays the sidebar and gathers inputs from the user for the playlist recommendation.
+
+    `offer_seeded` restricts the filters to those of the similar offer slot allocation route.
 
     Returns:
     - tuple: (user_id, params dict, payload dict, max_offers_to_fetch,
@@ -210,13 +235,30 @@ def render_playlist_recommendation_sidebar() -> tuple:
 
         # Payload Configuration Blocks
         st.subheader("Filtres et Options (Payload)")
-        payload = _render_playlist_recommendation_payload_filters()
+        payload = (
+            _render_similar_offer_filters()
+            if offer_seeded
+            else _render_playlist_recommendation_payload_filters(include_qpi=not slot_allocation)
+        )
+
+        if slot_allocation:
+            st.subheader("Politique d'allocation")
+            payload["model_version"] = st.text_input(
+                "Version du modèle",
+                value="",
+                placeholder="linucb-v1",
+            ).strip()
+            payload["device"] = st.text_input("Appareil (device)", value="", placeholder="ios").strip() or None
+            payload["country"] = st.text_input("Pays (country)", value="", placeholder="FR").strip() or None
+            payload["is_authenticated"] = st.checkbox("Utilisateur authentifié (is_authenticated)", value=False)
 
         # Display and action
         st.subheader("Options d'Affichage")
         max_offers_to_fetch = st.number_input(
-            "Nombre d'offres maximum à récupérer", min_value=1, max_value=60, value=20
+            "Nombre d'offres maximum à récupérer", min_value=1, max_value=20 if slot_allocation else 60, value=20
         )
+        if slot_allocation:
+            payload["size"] = max_offers_to_fetch
 
         run_btn = st.button("🚀 Obtenir les Recommandations", type="primary")
 
@@ -502,7 +544,7 @@ def _render_geolocation_inputs() -> tuple:
     return latitude, longitude
 
 
-def _render_playlist_recommendation_payload_filters() -> dict:
+def _render_playlist_recommendation_payload_filters(*, include_qpi: bool = True) -> dict:
     """Renders the expanders for filtering options and builds the json payload."""
     with st.expander("Contraintes Temporelles"):
         start_date_val = st.date_input("Date de début", value=None)
@@ -513,7 +555,7 @@ def _render_playlist_recommendation_payload_filters() -> dict:
         is_duo = st.selectbox("Duo", [None, True, False])
         is_restrained = st.selectbox("Restreint", [True, False, None], index=0)
         is_digital = st.selectbox("Numérique", [None, True, False])
-        is_qpi = st.checkbox("is_qpi (Quiz de pratiques Initial)", value=False)
+        is_qpi = st.checkbox("is_qpi (Quiz de pratiques Initial)", value=False) if include_qpi else False
 
     with st.expander("Contraintes Financières"):
         price_min = st.number_input("Prix Minimum", value=None, min_value=0.0)

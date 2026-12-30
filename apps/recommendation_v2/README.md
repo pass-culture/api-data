@@ -9,7 +9,131 @@ This service acts as the core recommendation engine for the pass Culture platfor
 Once the server is running, interactive API documentation is available at:
 👉 `<uri-api>/docs` (Swagger UI)
 
+### Source-first slot allocation
+
+`POST /slot_allocation/{user_id}` is an uncached, opt-in alternative; the existing
+playlist endpoint is unchanged. It uses the same authentication and location
+query parameters. Example body:
+
+```json
+{"model_version": "linucb-v1", "size": 20, "is_authenticated": true, "device": "ios", "country": "FR"}
+```
+
+`is_authenticated` defaults to `false` and must be set by the calling backend from
+its own session, never by trusting a user ID. Decisions log it as `true` only when
+the flag is set **and** the user exists in Postgres. `device` and `country` are
+optional request context.
+
+The usual playlist filters are supported, except QPI. The response contains a fresh
+UUID v4 `call_id`, `reco_call_id`, and `playlist_recommended_offers`: an ordered list
+of resolved offer IDs, as in the playlist endpoint. It also contains ordered
+`items` with item/offer IDs, one-based `rank_position`, source decision, propensity
+and context snapshot. Items without a resolvable offer are not returned.
+Keep `call_id` unchanged in api-data; clients echo it as `reco_call_id` in Firebase.
+
+User counters come from `enriched_user_mv`. Policy features come from the data-gcp
+table `public.mab_user_features`, read by `user_id`: an embedding or diversity
+state is used only when its status is `valid` and all values are finite, otherwise
+it is `null` in the snapshot. Statuses and `feature_as_of` are logged too. A
+missing row, table or database error masks the arms and the playlist is still
+served. `hour` is the current UTC hour.
+
+The bandit arms are `user_based`, `gemma_vector_search` and `graph_embedding`:
+
+- `user_based` is eligible for warm users with a valid Two-Tower embedding.
+- `gemma_vector_search` and `graph_embedding` are **always masked** for now: their
+  endpoints need seed item IDs, which the feature contract does not provide.
+
+So `user_based` is currently the only selectable arm (propensity `1.0`): these
+decisions have no overlap between arms and **must not be used to train or evaluate
+a policy**. `booking_trend_desc` (tops) is a fallback-only source, never an arm.
+
+Each slot selects a source before fetching its items. A source is loaded lazily
+once per request. Already-booked items and duplicate item/offer IDs are excluded.
+Shorter or empty playlists are valid when sources run out.
+
+The dependency `get_slot_policy_client` returns the `VertexAPI` adapter and can be
+replaced with an in-process implementation of `fetch_slot_allocation`. Following
+the data-gcp serving contract, the endpoint receives one instance with exactly
+`context_snapshot` and `eligible_arms`, and must return one prediction:
+
+```json
+{
+  "arm_id": "user_based",
+  "propensity": 1.0,
+  "selection_probabilities": {"user_based": 1.0},
+  "model_version": "linucb-v1"
+}
+```
+
+Probabilities must cover exactly the eligible arms, be finite and nonnegative and
+sum to one. `propensity` must be positive and equal the selected arm's probability,
+and `model_version` must match the requested one.
+
+#### Fallback
+
+A slot is filled outside the bandit when the policy fails (`policy_failure`), the
+selected source fails or is empty (`selected_source_failure`,
+`selected_source_empty`), or no arm is eligible (`no_eligible_arms`). The offer
+comes from reciprocal rank fusion (`rrf`) of the available sources. Only if RRF
+fails, it comes from the configured default source or a uniformly drawn one.
+Fallback rows have `decision_type: "fallback"`, `fallback_source`,
+`fallback_reason`, `model_version: "fallback:<source>"`, and a `null` `arm_id`,
+`propensity` and `selection_probabilities`.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `VERTEX_SLOT_ALLOCATION_ENDPOINT_NAME` | `contextual_mab_policy_stg` | Policy endpoint display name |
+| `SLOT_ALLOCATION_POLICY_TIMEOUT` | `0.3` | Total policy call budget in seconds, including endpoint discovery |
+| `SLOT_ALLOCATION_DATABASE_TIMEOUT` | `1.0` | Each user-feature/source-resolution DB operation budget |
+| `SLOT_ALLOCATION_SOURCE_TIMEOUT` | `2.0` | Each source retrieval budget |
+| `SLOT_ALLOCATION_FALLBACK` | `uniform` | After an RRF failure: `uniform` random source or `default` source |
+| `SLOT_ALLOCATION_DEFAULT_ARM` | `booking_trend_desc` | Source used by `default`; uniform if it has no offer |
+
+An `enriched_user_mv` timeout returns HTTP 503 rather than silently fabricating
+user data.
+
+**BigQuery/data-gcp contract:** slot decisions extend the existing tracking sink
+rows with `item_id`, `rank_position`, `arm_id`, `eligible_arms`,
+`is_authenticated`, `propensity`, `selection_probabilities`, `model_version`,
+`decision_type`, `fallback_source`, `fallback_reason`, UTC `timestamp` and the
+exact `context_snapshot` sent to the policy. Existing tracking payloads stay
+unchanged. FastAPI background tasks emit one row per displayed item after the
+response; delivery is best-effort. Unit tests cover serialization only: **validate
+ingestion into BigQuery on staging before enabling training.** Reward policy and
+its weights remain exclusively in data-gcp.
+
+In Streamlit, open **Allocation par source**, select a user and location/filters,
+enter the deployed policy's **Version du modèle**, and request 1-20 offers.
+The page displays the same offer carousel as the other routes, in playlist order,
+plus a per-position table of selected/eligible sources, propensity and actual
+model version (including fallbacks). The full response expander exposes `call_id`
+and every context snapshot for debugging. QPI is intentionally unavailable here.
+Set **Point de départ** to **Offre (similaires)** to call the similar offer route
+below with an input offer and the selected user.
+
+#### Similar offer slot allocation
+
+`POST /slot_allocation/similar_offer/{offer_id}?user_id=...` allocates slots from
+an input offer. It takes the same `location` query parameters and returns the same
+response as the user route. The body accepts `model_version`, `size`,
+`categories`, `subcategories`, `search_group_names`, `device`, `country` and
+`is_authenticated`.
+
+The offer is resolved to its item, which seeds all three arms. `user_based` is
+Two-Tower **item-to-item** here (the `/similar_offers` coreservation model), so it
+does not require a user embedding. The input offer and item are never returned.
+An offer that is not recommendable masks every arm and only tops fills the slots;
+the response is empty if the only requested search group is books or music.
+
+Rows are logged with `context: "slot_allocation_item"`, the input offer in
+`offer_origin_ids`, and `input_offer_id`, `input_item_id` and
+`input_search_group_name` in `context_snapshot` (all null on the user route).
+**data-gcp only reads `slot_allocation`, so these rows are not used for training
+until its decision model is updated.**
+
 ---
+
 
 ## 🚨 Coding Standards & Best Practices
 
