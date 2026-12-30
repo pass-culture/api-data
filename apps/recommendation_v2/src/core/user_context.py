@@ -76,7 +76,7 @@ class UserContext:
     remaining_credit: float = 150.0  # Business logic: theoretical OR initial
     # TODO: is 150.0 the right default value here? It was 300.0 in the previous code
 
-    # Populated once the data-gcp feature contract is available; None means missing, not a zero vector.
+    # MAB policy features, filled by slot allocation only; None means missing, not a zero vector.
     device: str | None = None
     country: str | None = None
     two_tower_embedding: list[float] | None = None
@@ -177,11 +177,6 @@ class UserContext:
             favorites_count=database_user_record.has_added_offer_to_favorites or 0,
             user_is_embedded=database_user_record.user_is_embedded,
             remaining_credit=float(computed_credit),
-            device=database_user_record.device,
-            country=database_user_record.country,
-            two_tower_embedding=database_user_record.two_tower_embedding,
-            semantic_embedding_last_5=database_user_record.semantic_embedding_last_5,
-            diversity_state=database_user_record.diversity_state,
             latitude=latitude,
             longitude=longitude,
             iris_id=iris_id,

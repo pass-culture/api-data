@@ -14,15 +14,7 @@ from pydantic import model_validator
 from schemas.playlist_recommendation import PlaylistRequestParams
 
 
-ArmId = Literal[
-    "two_tower_user_item",
-    "two_tower_item_item",
-    "gemma_vector_search",
-    "graph_embedding",
-    "trending",
-    "user_based",
-    "booking_trend_desc",
-]
+ArmId = Literal["user_based", "gemma_vector_search", "graph_embedding"]
 Probability = Annotated[FiniteFloat, Field(ge=0, le=1)]
 
 
@@ -33,6 +25,10 @@ class SlotAllocationRequest(PlaylistRequestParams):
     model_version: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_.-]+$")
     is_qpi: Literal[False] = False
     qpi_answers: None = None
+    device: str | None = Field(default=None, min_length=1, max_length=64)
+    country: str | None = Field(default=None, min_length=1, max_length=64)
+    # Asserted by the calling backend; a user ID alone does not prove authentication.
+    is_authenticated: bool = Field(default=False, strict=True)
 
 
 class SlotContextSnapshot(BaseModel):
@@ -50,9 +46,13 @@ class SlotContextSnapshot(BaseModel):
     two_tower_embedding: list[FiniteFloat] | None
     semantic_embedding_last_5: list[FiniteFloat] | None
     diversity_state: dict[str, FiniteFloat] | None
+    two_tower_status: str | None
+    semantic_status: str | None
+    diversity_status: str | None
+    feature_as_of: str | None
     rank_position: int = Field(ge=1)
     displayed_item_ids: list[str]
-    eligible_arms: list[ArmId] = Field(min_length=1)
+    eligible_arms: list[ArmId]
 
 
 class SlotPolicyRequest(BaseModel):
@@ -72,17 +72,9 @@ class SlotPolicyPrediction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     arm_id: ArmId
-    probabilities: dict[ArmId, Probability]
+    propensity: Probability
+    selection_probabilities: dict[ArmId, Probability]
     model_version: str = Field(min_length=1)
-    decision_type: Literal["bandit", "fallback"] = "bandit"
-    fallback_source: str | None = None
-    fallback_reason: str | None = None
-
-    @model_validator(mode="after")
-    def validate_fallback_metadata(self) -> Self:
-        if self.decision_type == "fallback" and (not self.fallback_source or not self.fallback_reason):
-            raise ValueError("Fallback predictions require fallback_source and fallback_reason")
-        return self
 
 
 class SlotDecision(BaseModel):
@@ -92,7 +84,8 @@ class SlotDecision(BaseModel):
     offer_id: str
     rank_position: int = Field(ge=1)
     arm_id: ArmId | None = None
-    eligible_arms: list[ArmId] = Field(min_length=1)
+    eligible_arms: list[ArmId]
+    is_authenticated: bool
     propensity: Probability | None = Field(default=None, gt=0)
     selection_probabilities: dict[ArmId, Probability] | None = None
     model_version: str = Field(min_length=1)
@@ -107,8 +100,8 @@ class SlotDecision(BaseModel):
         if self.decision_type == "bandit":
             if self.arm_id is None or self.propensity is None or self.selection_probabilities is None:
                 raise ValueError("Bandit decisions require arm, propensity and selection probabilities")
-            if self.arm_id not in self.eligible_arms or len(set(self.eligible_arms)) != len(self.eligible_arms):
-                raise ValueError("Selected arm must belong to unique eligible arms")
+            if self.arm_id not in self.eligible_arms:
+                raise ValueError("Selected arm must belong to eligible arms")
             if set(self.selection_probabilities) != set(self.eligible_arms):
                 raise ValueError("Selection probabilities must cover exactly eligible arms")
             if not math.isclose(sum(self.selection_probabilities.values()), 1.0, rel_tol=0, abs_tol=1e-6):
@@ -123,7 +116,7 @@ class SlotDecision(BaseModel):
             if not self.fallback_source or not self.fallback_reason:
                 raise ValueError("Fallback decisions require fallback_source and fallback_reason")
         if len(set(self.eligible_arms)) != len(self.eligible_arms):
-            raise ValueError("Selected arm must belong to unique eligible arms")
+            raise ValueError("Eligible arms must be unique")
         if self.context_snapshot.eligible_arms != self.eligible_arms:
             raise ValueError("Logged eligibility must match the model context")
         if self.context_snapshot.rank_position != self.rank_position:

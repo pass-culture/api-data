@@ -218,8 +218,10 @@ def render_playlist_recommendation_sidebar(*, slot_allocation: bool = False) -> 
                 "Version du modèle",
                 value="",
                 placeholder="linucb-v1",
-                help="Identifiant de la politique déployée sur le endpoint Vertex.",
             ).strip()
+            payload["device"] = st.text_input("Appareil (device)", value="", placeholder="ios").strip() or None
+            payload["country"] = st.text_input("Pays (country)", value="", placeholder="FR").strip() or None
+            payload["is_authenticated"] = st.checkbox("Utilisateur authentifié (is_authenticated)", value=False)
 
         # Display and action
         st.subheader("Options d'Affichage")

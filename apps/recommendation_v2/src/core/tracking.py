@@ -91,7 +91,6 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
             labels=TrackingLabels(event_type=GCP_SINK_EVENT_TYPE),
             # --- Execution Metadata ---
             call_id=call_id,
-            reco_call_id=call_id,
             context=f"{context_name}:{offer.item_origin}",
             context_extra_data=request_extra_data,
             date=current_utc_date,
@@ -148,7 +147,7 @@ def log_past_offer_context_to_sink(  # noqa: PLR0913
         # Send to stdout for the GCP Logging Agent to capture
         if slot_decisions is not None:
             log_payload = SlotTrackingLogPayload.model_validate(
-                {**log_payload.model_dump(), **slot_decisions[rank_index].model_dump()}
+                {**log_payload.model_dump(), **slot_decisions[rank_index].model_dump(), "reco_call_id": call_id}
             )
         try:
             logger.info("Past Offer Context", extra=log_payload.model_dump(mode="json"))

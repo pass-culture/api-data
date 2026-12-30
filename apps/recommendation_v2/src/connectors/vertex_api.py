@@ -63,15 +63,18 @@ class VertexAPI:
 
     async def fetch_slot_allocation(self, request: SlotPolicyRequest) -> SlotPolicyPrediction:
         """Use the existing transport without hiding failures from the fallback policy."""
-        response = await self.vertex_infrastructure_service.execute_grpc_prediction([request.model_dump(mode="json")])
+        context = request.context_snapshot.model_dump(mode="json")
+        # data-gcp's serving adapter accepts exactly these two keys.
+        instance = {"context_snapshot": context, "eligible_arms": context["eligible_arms"]}
+        response = await self.vertex_infrastructure_service.execute_grpc_prediction([instance])
         if len(response.predictions) != 1:
             raise ValueError("Slot policy must return exactly one prediction")
         raw_prediction = response.predictions[0]
         if not isinstance(raw_prediction, Mapping):
             raise ValueError("Slot policy prediction must be an object")
         prediction = dict(raw_prediction)
-        if isinstance(prediction.get("probabilities"), Mapping):
-            prediction["probabilities"] = dict(prediction["probabilities"])
+        if isinstance(prediction.get("selection_probabilities"), Mapping):
+            prediction["selection_probabilities"] = dict(prediction["selection_probabilities"])
         return SlotPolicyPrediction.model_validate(prediction)
 
     def get_item_origin(self, model_type: str) -> ItemOrigin:

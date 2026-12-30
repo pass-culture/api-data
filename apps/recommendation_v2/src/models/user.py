@@ -1,8 +1,6 @@
 from datetime import datetime
 
 import sqlalchemy.orm as sa_orm
-from sqlalchemy import ARRAY
-from sqlalchemy import JSON
 from sqlalchemy import Boolean
 from sqlalchemy import DateTime
 from sqlalchemy import Float
@@ -28,12 +26,3 @@ class EnrichedUser(Base):
     user_subscription_latitude: sa_orm.Mapped[float | None] = sa_orm.mapped_column(Float, nullable=True)
     user_subscription_longitude: sa_orm.Mapped[float | None] = sa_orm.mapped_column(Float, nullable=True)
     user_is_embedded: sa_orm.Mapped[bool] = sa_orm.mapped_column(Boolean)
-    device: sa_orm.Mapped[str | None] = sa_orm.mapped_column(String(128), nullable=True)
-    country: sa_orm.Mapped[str | None] = sa_orm.mapped_column(String(8), nullable=True)
-    two_tower_embedding: sa_orm.Mapped[list[float] | None] = sa_orm.mapped_column(
-        ARRAY(Float), nullable=True
-    )
-    semantic_embedding_last_5: sa_orm.Mapped[list[float] | None] = sa_orm.mapped_column(
-        ARRAY(Float), nullable=True
-    )
-    diversity_state: sa_orm.Mapped[dict | None] = sa_orm.mapped_column(JSON, nullable=True)

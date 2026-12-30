@@ -60,7 +60,7 @@ def main():
         st.warning("Aucune offre n'a été retournée par les sources disponibles.")
         return
 
-    fallback_count = sum(item.model_version.startswith("fallback:") for item in response.items)
+    fallback_count = sum(item.decision_type == "fallback" for item in response.items)
     if fallback_count:
         st.warning(f"{fallback_count} position(s) utilisent la politique de repli.")
 
@@ -76,6 +76,7 @@ def main():
                 "Sources éligibles": ", ".join(item.eligible_arms),
                 "Propension": item.propensity,
                 "Modèle effectif": item.model_version,
+                "Motif de repli": item.fallback_reason,
             }
             for item in response.items
         ],

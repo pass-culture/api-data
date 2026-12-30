@@ -35,9 +35,13 @@ def allocation_response():
         two_tower_embedding=None,
         semantic_embedding_last_5=None,
         diversity_state=None,
+        two_tower_status=None,
+        semantic_status=None,
+        diversity_status=None,
+        feature_as_of=None,
         rank_position=1,
         displayed_item_ids=[],
-        eligible_arms=["user_based", "booking_trend_desc"],
+        eligible_arms=["user_based", "graph_embedding"],
     )
     return SlotAllocationResponse(
         reco_call_id="call-1",
@@ -47,20 +51,36 @@ def allocation_response():
                 item_id=f"item-{index}",
                 offer_id=offer_id,
                 rank_position=index + 1,
-                arm_id="user_based",
                 eligible_arms=context.eligible_arms,
-                propensity=0.5,
-                selection_probabilities={"user_based": 0.5, "booking_trend_desc": 0.5},
-                model_version="linucb-v1" if index == 0 else "fallback:uniform",
+                is_authenticated=True,
                 timestamp=datetime.now(UTC),
                 context_snapshot=context.model_copy(
-                    update={
-                        "rank_position": index + 1,
-                        "displayed_item_ids": ["item-0"] if index == 0 else ["item-0", "item-1"],
-                    }
+                    update={"rank_position": index + 1, "displayed_item_ids": ["item-0"] * index}
                 ),
+                **decision,
             )
-            for index, offer_id in enumerate(["offer-z", "offer-a"])
+            for index, (offer_id, decision) in enumerate(
+                [
+                    (
+                        "offer-z",
+                        {
+                            "arm_id": "user_based",
+                            "propensity": 0.5,
+                            "selection_probabilities": {"user_based": 0.5, "graph_embedding": 0.5},
+                            "model_version": "linucb-v1",
+                        },
+                    ),
+                    (
+                        "offer-a",
+                        {
+                            "decision_type": "fallback",
+                            "fallback_source": "rrf",
+                            "fallback_reason": "policy_failure",
+                            "model_version": "fallback:rrf",
+                        },
+                    ),
+                ]
+            )
         ],
     )
 
@@ -117,8 +137,9 @@ def test_page_displays_ordered_cards_and_policy_decisions(page):
     table = app.dataframe[0].value
     assert table["Position"].tolist() == [1, 2]
     assert table["Offre ID"].tolist() == ["offer-z", "offer-a"]
-    assert table["Propension"].tolist() == [0.5, 0.5]
-    assert table["Modèle effectif"].tolist() == ["linucb-v1", "fallback:uniform"]
+    assert table["Propension"].tolist()[0] == 0.5
+    assert table["Modèle effectif"].tolist() == ["linucb-v1", "fallback:rrf"]
+    assert table["Motif de repli"].fillna("").tolist() == ["", "policy_failure"]
     assert "repli" in app.warning[0].value
     assert any("call-1" in element.value for element in app.text)
 

@@ -97,17 +97,14 @@ SLOT_ALLOCATION_POLICY_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_PO
 SLOT_ALLOCATION_DATABASE_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_DATABASE_TIMEOUT", "1.0"))
 SLOT_ALLOCATION_SOURCE_TIMEOUT: float = float(os.environ.get("SLOT_ALLOCATION_SOURCE_TIMEOUT", "2.0"))
 SLOT_ALLOCATION_FALLBACK: str = os.environ.get("SLOT_ALLOCATION_FALLBACK", "uniform")
-SLOT_ALLOCATION_DEFAULT_ARM: str = os.environ.get("SLOT_ALLOCATION_DEFAULT_ARM", "trending")
+SLOT_ALLOCATION_DEFAULT_ARM: str = os.environ.get("SLOT_ALLOCATION_DEFAULT_ARM", "booking_trend_desc")
 
 if SLOT_ALLOCATION_FALLBACK not in ("uniform", "default"):
     raise RuntimeError("SLOT_ALLOCATION_FALLBACK must be 'uniform' or 'default'")
 if SLOT_ALLOCATION_DEFAULT_ARM not in (
-    "two_tower_user_item",
-    "two_tower_item_item",
+    "user_based",
     "gemma_vector_search",
     "graph_embedding",
-    "trending",
-    "user_based",
     "booking_trend_desc",
 ):
     raise RuntimeError("SLOT_ALLOCATION_DEFAULT_ARM is not a supported source")

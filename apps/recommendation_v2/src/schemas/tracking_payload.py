@@ -72,7 +72,6 @@ class TrackingLogPayload(BaseModel):
 
     # --- Execution Metadata ---
     call_id: str
-    reco_call_id: str
     context: str
     context_extra_data: TrackingRequestExtraData
     date: datetime
@@ -113,3 +112,5 @@ class TrackingLogPayload(BaseModel):
 
 class SlotTrackingLogPayload(TrackingLogPayload, SlotDecision):
     """Additive BigQuery contract for slot decisions; legacy tracking rows stay unchanged."""
+
+    reco_call_id: str

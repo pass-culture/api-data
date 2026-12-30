@@ -9,6 +9,7 @@ from typing import Protocol
 from fastapi import HTTPException
 from google.api_core.exceptions import GoogleAPICallError
 from google.api_core.exceptions import RetryError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
@@ -16,11 +17,10 @@ from connectors.vertex_api import VertexAPI
 from core.geo import resolve_effective_geolocation
 from core.offer_resolution import resolve_closest_venues_from_items
 from core.retrieval import build_all_playlist_recommendation_retrieval_payloads
-from core.retrieval import fetch_graph_predictions_from_vertex
 from core.retrieval import fetch_retrieval_predictions_from_vertex
-from core.retrieval import fetch_semantic_retrieval_predictions_from_vertex
 from core.retrieval import filter_out_already_booked_items
 from core.user_context import UserContext
+from models.mab_user_features import MabUserFeatures
 from models.user import EnrichedUser
 from schemas.enriched_offer import EnrichedRecommendableOffer
 from schemas.slot_allocation import ArmId
@@ -33,6 +33,10 @@ from services.logger import call_id_context
 from services.logger import logger
 
 
+# Non-bandit source, only used to fill slots on fallback.
+TOPS_SOURCE = "booking_trend_desc"
+
+
 class SlotPolicyClient(Protocol):
     async def fetch_slot_allocation(self, request: SlotPolicyRequest) -> SlotPolicyPrediction: ...
 
@@ -41,51 +45,89 @@ def get_slot_policy_client() -> SlotPolicyClient:
     return VertexAPI(endpoint_name=settings.VERTEX_SLOT_ALLOCATION_ENDPOINT_NAME)
 
 
-def _fallback_prediction(request: SlotPolicyRequest) -> SlotPolicyPrediction:
-    arms = request.context_snapshot.eligible_arms
-    default_arm = next((arm for arm in arms if arm == settings.SLOT_ALLOCATION_DEFAULT_ARM), None)
-    if settings.SLOT_ALLOCATION_FALLBACK == "default" and default_arm is not None:
-        return SlotPolicyPrediction(
-            arm_id=default_arm,
-            probabilities={arm: float(arm == default_arm) for arm in arms},
-            model_version="fallback:default",
-            decision_type="fallback",
-            fallback_source=default_arm,
-            fallback_reason="policy_failure",
-        )
-    return SlotPolicyPrediction(
-        arm_id=random.SystemRandom().choice(arms),
-        probabilities=dict.fromkeys(arms, 1.0 / len(arms)),
-        model_version="fallback:uniform",
-        decision_type="fallback",
-        fallback_source="uniform",
-        fallback_reason="policy_failure",
-    )
-
-
-async def select_slot_arm(client: SlotPolicyClient, request: SlotPolicyRequest) -> SlotPolicyPrediction:
+async def select_slot_arm(client: SlotPolicyClient, request: SlotPolicyRequest) -> SlotPolicyPrediction | None:
+    """Return a validated bandit selection, or None when the policy cannot be trusted."""
     try:
         async with asyncio.timeout(settings.SLOT_ALLOCATION_POLICY_TIMEOUT):
             prediction = await client.fetch_slot_allocation(request)
         arms = request.context_snapshot.eligible_arms
-        if set(prediction.probabilities) != set(arms) or prediction.arm_id not in arms:
+        probabilities = prediction.selection_probabilities
+        if set(probabilities) != set(arms) or prediction.arm_id not in arms:
             raise ValueError("Policy probabilities must cover exactly eligible_arms")
-        if not math.isclose(sum(prediction.probabilities.values()), 1.0, rel_tol=0, abs_tol=1e-6):
+        if not math.isclose(sum(probabilities.values()), 1.0, rel_tol=0, abs_tol=1e-6):
             raise ValueError("Policy probabilities must sum to one over eligible_arms")
-        if prediction.probabilities[prediction.arm_id] <= 0:
+        if probabilities[prediction.arm_id] <= 0:
             raise ValueError("Selected arm must have positive probability")
+        if not math.isclose(probabilities[prediction.arm_id], prediction.propensity, rel_tol=0, abs_tol=1e-6):
+            raise ValueError("Policy propensity must match the selected-arm probability")
         if prediction.model_version != request.model_version:
             raise ValueError("Policy returned a different model_version than requested")
         return prediction
     except (TimeoutError, GoogleAPICallError, RetryError, ValueError, OSError) as error:
         logger.warning(
-            "Slot policy unavailable; using configured fallback",
+            "Slot policy unavailable; using fallback",
             extra={"call_id": request.call_id, "error": str(error), "model_version": request.model_version},
         )
-        return _fallback_prediction(request)
+        return None
 
 
-def _snapshot(user: UserContext, eligible_arms: list[ArmId], decisions: list[SlotDecision]) -> SlotContextSnapshot:
+async def _load_features(db: AsyncSession, user_id: str) -> MabUserFeatures | None:
+    try:
+        async with asyncio.timeout(settings.SLOT_ALLOCATION_DATABASE_TIMEOUT):
+            return await db.get(MabUserFeatures, user_id)
+    except (SQLAlchemyError, TimeoutError, OSError) as error:
+        logger.warning("MAB user features unavailable", extra={"user_id": user_id, "error": str(error)})
+        # A failed statement aborts the transaction, which would break source resolution.
+        await db.rollback()
+        return None
+
+
+def _is_finite_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _valid_vector(status: str | None, vector: list[float] | None) -> list[float] | None:
+    if status == "valid" and vector and all(_is_finite_number(value) for value in vector):
+        return list(vector)
+    return None
+
+
+def _apply_features(user: UserContext, features: MabUserFeatures | None) -> None:
+    if features is None:
+        return
+    user.two_tower_embedding = _valid_vector(features.two_tower_status, features.two_tower_embedding)
+    user.semantic_embedding_last_5 = _valid_vector(features.semantic_status, features.semantic_embedding_last_5)
+    state = features.diversity_state
+    if features.diversity_status == "valid" and isinstance(state, dict) and all(map(_is_finite_number, state.values())):
+        user.diversity_state = state
+
+
+def _build_sources(
+    user: UserContext, call_id: str, params: SlotAllocationRequest
+) -> tuple[dict[ArmId, dict], dict[str, dict]]:
+    """
+    Split retrieval payloads into eligible bandit arms and fallback-only sources.
+
+    `graph_embedding` and `gemma_vector_search` need seed item IDs, which the feature
+    contract does not provide yet, so they stay masked.
+    """
+    bandit: dict[ArmId, dict] = {}
+    fallback_only: dict[str, dict] = {}
+    for payload in build_all_playlist_recommendation_retrieval_payloads(user, call_id, params):
+        if payload["model_type"] != "recommendation":
+            fallback_only[TOPS_SOURCE] = payload
+        elif user.two_tower_embedding is not None:
+            bandit["user_based"] = payload
+    return bandit, fallback_only
+
+
+def _snapshot(
+    user: UserContext,
+    features: MabUserFeatures | None,
+    eligible_arms: list[ArmId],
+    decisions: list[SlotDecision],
+) -> SlotContextSnapshot:
+    as_of = features.feature_as_of_timestamp if features else None
     return SlotContextSnapshot(
         user_id=user.user_id,
         age=user.age,
@@ -99,6 +141,10 @@ def _snapshot(user: UserContext, eligible_arms: list[ArmId], decisions: list[Slo
         two_tower_embedding=user.two_tower_embedding,
         semantic_embedding_last_5=user.semantic_embedding_last_5,
         diversity_state=user.diversity_state,
+        two_tower_status=features.two_tower_status if features else None,
+        semantic_status=features.semantic_status if features else None,
+        diversity_status=features.diversity_status if features else None,
+        feature_as_of=as_of.isoformat() if as_of else None,
         rank_position=len(decisions) + 1,
         displayed_item_ids=[decision.item_id for decision in decisions],
         eligible_arms=eligible_arms,
@@ -106,51 +152,63 @@ def _snapshot(user: UserContext, eligible_arms: list[ArmId], decisions: list[Slo
 
 
 async def _load_source(
-    db: AsyncSession, arm: ArmId, payload: dict, user: UserContext
-) -> list[EnrichedRecommendableOffer]:
+    db: AsyncSession, source: str, payload: dict, user: UserContext
+) -> tuple[list[EnrichedRecommendableOffer], bool]:
+    """Return the resolved offers of a source and whether its retrieval failed."""
     try:
         async with asyncio.timeout(settings.SLOT_ALLOCATION_SOURCE_TIMEOUT):
-            if arm == "graph_embedding":
-                result = await fetch_graph_predictions_from_vertex(payload)
-            elif arm == "gemma_vector_search":
-                result = await fetch_semantic_retrieval_predictions_from_vertex(payload)
-            else:
-                result = await fetch_retrieval_predictions_from_vertex(payload)
+            result = await fetch_retrieval_predictions_from_vertex(payload)
     except (TimeoutError, GoogleAPICallError, RetryError, OSError) as error:
-        logger.warning("Slot source unavailable", extra={"error": str(error), "model_type": payload["model_type"]})
-        return []
+        logger.warning("Slot source unavailable", extra={"error": str(error), "source": source})
+        return [], True
+    if result.status == "error":
+        logger.warning("Slot source failed", extra={"source": source})
+        return [], True
     try:
         async with asyncio.timeout(settings.SLOT_ALLOCATION_DATABASE_TIMEOUT):
             candidates = result.predictions
             if user.is_authenticated:
                 candidates = await filter_out_already_booked_items(db, candidates, user.user_id)
-            return await resolve_closest_venues_from_items(db=db, candidate_items=candidates, user_context=user)
+            offers = await resolve_closest_venues_from_items(db=db, candidate_items=candidates, user_context=user)
     except TimeoutError as error:
         logger.error("Slot source database timeout", extra={"user_id": user.user_id})
         raise HTTPException(status_code=503, detail="Source resolution temporarily unavailable") from error
+    return offers, False
 
 
-def _rrf_offer(
-    queues: dict[ArmId, list[EnrichedRecommendableOffer]],
-    displayed_items: set[str],
-    displayed_offers: set[str],
-) -> EnrichedRecommendableOffer | None:
-    """Fuse available source queues with reciprocal rank and return the best unseen offer."""
+def _rrf_offer(queues: dict[str, list[EnrichedRecommendableOffer]]) -> EnrichedRecommendableOffer | None:
+    """Fuse source queues with reciprocal rank and return the best offer."""
     fused_scores: dict[str, float] = {}
     offer_by_item_id: dict[str, EnrichedRecommendableOffer] = {}
     for queue in queues.values():
         for rank, offer in enumerate(queue, start=1):
-            if offer.item_id in displayed_items or offer.offer_id in displayed_offers:
-                continue
             fused_scores[offer.item_id] = fused_scores.get(offer.item_id, 0.0) + 1.0 / (60 + rank)
             offer_by_item_id.setdefault(offer.item_id, offer)
     if not fused_scores:
         return None
-    item_id = max(fused_scores, key=fused_scores.__getitem__)
-    return offer_by_item_id[item_id]
+    return offer_by_item_id[max(fused_scores, key=fused_scores.__getitem__)]
 
 
-async def generate_slot_allocations(  # noqa: PLR0912, PLR0915
+def _fallback_offer(
+    queues: dict[str, list[EnrichedRecommendableOffer]],
+) -> tuple[EnrichedRecommendableOffer, str] | None:
+    """Pick an offer with RRF, then from the configured default or a uniformly drawn source."""
+    try:
+        offer = _rrf_offer(queues)
+        if offer is not None:
+            return offer, "rrf"
+    except (ArithmeticError, KeyError, TypeError, ValueError) as error:
+        logger.error("Slot RRF fallback failed", extra={"error": str(error)})
+    available = {source: queue for source, queue in queues.items() if queue}
+    if not available:
+        return None
+    default = settings.SLOT_ALLOCATION_DEFAULT_ARM
+    if settings.SLOT_ALLOCATION_FALLBACK == "default" and default in available:
+        return available[default][0], default
+    return available[random.SystemRandom().choice(list(available))][0], "uniform"
+
+
+async def generate_slot_allocations(  # noqa: PLR0915
     db: AsyncSession,
     user_id: str,
     params: SlotAllocationRequest,
@@ -174,144 +232,89 @@ async def generate_slot_allocations(  # noqa: PLR0912, PLR0915
     )
     # Keep the requested identity for guest impressions, rather than grouping all guests under "-1".
     user.user_id = user_id
-    payloads: dict[ArmId, dict] = {}
-    personalized_payload: dict | None = None
-    for payload in build_all_playlist_recommendation_retrieval_payloads(user, call_id, params):
-        arm: ArmId
-        if payload["model_type"] == "recommendation":
-            arm = "two_tower_user_item" if user.two_tower_embedding is not None else "user_based"
-            personalized_payload = payload
-        else:
-            arm = "trending"
-        payloads[arm] = payload
-    if personalized_payload is not None and user.two_tower_embedding is not None:
-        graph_payload = dict(personalized_payload)
-        payloads["graph_embedding"] = graph_payload
-    if personalized_payload is not None and user.semantic_embedding_last_5 is not None:
-        semantic_payload = dict(personalized_payload)
-        payloads["gemma_vector_search"] = semantic_payload
-    queues: dict[ArmId, list[EnrichedRecommendableOffer]] = {}
+    user.device = params.device
+    user.country = params.country
+    is_authenticated = params.is_authenticated and record is not None
+    features = await _load_features(db, user_id)
+    _apply_features(user, features)
+
+    bandit_sources, fallback_sources = _build_sources(user, call_id, params)
+    sources: dict[str, dict] = {**bandit_sources, **fallback_sources}
+    queues: dict[str, list[EnrichedRecommendableOffer]] = {}
+    failed_sources: set[str] = set()
     offers: list[EnrichedRecommendableOffer] = []
     decisions: list[SlotDecision] = []
     displayed_items: set[str] = set()
     displayed_offers: set[str] = set()
-    while payloads and len(decisions) < params.size:
-        for arm in list(payloads):
-            if arm in queues:
-                queues[arm] = [
-                    offer
-                    for offer in queues[arm]
-                    if offer.item_id not in displayed_items and offer.offer_id not in displayed_offers
-                ]
-                if not queues[arm]:
-                    del payloads[arm]
-        if not payloads:
-            break
-        snapshot = _snapshot(user, list(payloads), decisions)
-        request = SlotPolicyRequest(reco_call_id=call_id, model_version=params.model_version, context_snapshot=snapshot)
-        prediction = await select_slot_arm(client, request)
-        if prediction.decision_type == "fallback":
-            for remaining_arm in list(payloads):
-                if remaining_arm not in queues:
-                    queues[remaining_arm] = await _load_source(db, remaining_arm, payloads[remaining_arm], user)
-                    queues[remaining_arm] = [
-                        offer
-                        for offer in queues[remaining_arm]
-                        if offer.item_id not in displayed_items and offer.offer_id not in displayed_offers
-                    ]
-            rrf_offer = _rrf_offer(queues, displayed_items, displayed_offers)
-            if rrf_offer is not None:
-                offer = rrf_offer
-                offers.append(offer)
-                displayed_items.add(offer.item_id)
-                displayed_offers.add(offer.offer_id)
-                decisions.append(
-                    SlotDecision(
-                        item_id=offer.item_id,
-                        offer_id=offer.offer_id,
-                        rank_position=len(decisions) + 1,
-                        eligible_arms=snapshot.eligible_arms,
-                        model_version=prediction.model_version,
-                        timestamp=datetime.now(UTC),
-                        context_snapshot=snapshot,
-                        decision_type="fallback",
-                        fallback_source="rrf",
-                        fallback_reason=prediction.fallback_reason or "policy_failure",
-                    )
-                )
-                continue
-        arm = prediction.arm_id
-        if arm not in queues:
-            queues[arm] = await _load_source(db, arm, payloads[arm], user)
-            queues[arm] = [
-                offer
-                for offer in queues[arm]
-                if offer.item_id not in displayed_items and offer.offer_id not in displayed_offers
-            ]
-            if not queues[arm]:
-                del payloads[arm]
-                for remaining_arm in list(payloads):
-                    if remaining_arm not in queues:
-                        queues[remaining_arm] = await _load_source(db, remaining_arm, payloads[remaining_arm], user)
-                        queues[remaining_arm] = [
-                            offer
-                            for offer in queues[remaining_arm]
-                            if offer.item_id not in displayed_items and offer.offer_id not in displayed_offers
-                        ]
-                rrf_offer = _rrf_offer(queues, displayed_items, displayed_offers)
-                if rrf_offer is None:
-                    continue
-                offer = rrf_offer
-                offers.append(offer)
-                displayed_items.add(offer.item_id)
-                displayed_offers.add(offer.offer_id)
-                decisions.append(
-                    SlotDecision(
-                        item_id=offer.item_id,
-                        offer_id=offer.offer_id,
-                        rank_position=len(decisions) + 1,
-                        eligible_arms=snapshot.eligible_arms,
-                        model_version=prediction.model_version,
-                        timestamp=datetime.now(UTC),
-                        context_snapshot=snapshot,
-                        decision_type="fallback",
-                        fallback_source="rrf",
-                        fallback_reason="selected_source_empty",
-                    )
-                )
-                continue
-        offer = queues[arm].pop(0)
-        offers.append(offer)
-        displayed_items.add(offer.item_id)
-        displayed_offers.add(offer.offer_id)
-        if prediction.decision_type == "fallback":
-            decisions.append(
-                SlotDecision(
-                    item_id=offer.item_id,
-                    offer_id=offer.offer_id,
-                    rank_position=len(decisions) + 1,
-                    eligible_arms=snapshot.eligible_arms,
-                    model_version=prediction.model_version,
-                    timestamp=datetime.now(UTC),
-                    context_snapshot=snapshot,
-                    decision_type="fallback",
-                    fallback_source=prediction.fallback_source,
-                    fallback_reason=prediction.fallback_reason,
-                )
+
+    def unseen(queue: list[EnrichedRecommendableOffer]) -> list[EnrichedRecommendableOffer]:
+        return [
+            offer for offer in queue if offer.item_id not in displayed_items and offer.offer_id not in displayed_offers
+        ]
+
+    async def load(source: str) -> None:
+        if source not in queues:
+            queue, failed = await _load_source(db, source, sources[source], user)
+            queues[source] = unseen(queue)
+            if failed:
+                failed_sources.add(source)
+
+    while len(decisions) < params.size:
+        for source, queue in queues.items():
+            queues[source] = unseen(queue)
+        eligible_arms = [arm for arm in bandit_sources if arm not in queues or queues[arm]]
+        snapshot = _snapshot(user, features, eligible_arms, decisions)
+        prediction = None
+        selected_offer = None
+        fallback_reason = "no_eligible_arms"
+        if eligible_arms:
+            request = SlotPolicyRequest(
+                reco_call_id=call_id, model_version=params.model_version, context_snapshot=snapshot
             )
+            prediction = await select_slot_arm(client, request)
+            fallback_reason = "policy_failure"
+            if prediction is not None:
+                arm = prediction.arm_id
+                await load(arm)
+                if queues[arm]:
+                    selected_offer = queues[arm][0]
+                else:
+                    fallback_reason = "selected_source_failure" if arm in failed_sources else "selected_source_empty"
+
+        if selected_offer is not None:
+            decision_fields = {
+                "arm_id": prediction.arm_id,
+                "propensity": prediction.propensity,
+                "selection_probabilities": prediction.selection_probabilities,
+                "model_version": prediction.model_version,
+            }
         else:
-            decisions.append(
-                SlotDecision(
-                    item_id=offer.item_id,
-                    offer_id=offer.offer_id,
-                    rank_position=len(decisions) + 1,
-                    arm_id=arm,
-                    eligible_arms=snapshot.eligible_arms,
-                    propensity=prediction.probabilities[arm],
-                    selection_probabilities=prediction.probabilities,
-                    model_version=prediction.model_version,
-                    timestamp=datetime.now(UTC),
-                    context_snapshot=snapshot,
-                )
+            for source in sources:
+                await load(source)
+            fallback = _fallback_offer(queues)
+            if fallback is None:
+                break
+            selected_offer, strategy = fallback
+            decision_fields = {
+                "decision_type": "fallback",
+                "fallback_source": strategy,
+                "fallback_reason": fallback_reason,
+                "model_version": f"fallback:{strategy}",
+            }
+
+        offers.append(selected_offer)
+        displayed_items.add(selected_offer.item_id)
+        displayed_offers.add(selected_offer.offer_id)
+        decisions.append(
+            SlotDecision(
+                item_id=selected_offer.item_id,
+                offer_id=selected_offer.offer_id,
+                rank_position=len(decisions) + 1,
+                eligible_arms=eligible_arms,
+                is_authenticated=is_authenticated,
+                timestamp=datetime.now(UTC),
+                context_snapshot=snapshot,
+                **decision_fields,
             )
+        )
     return call_id, user, offers, decisions
