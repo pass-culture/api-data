@@ -4,5 +4,8 @@
   "description": "Pinned Newman version used to run the Postman smoke test collection in CI.",
   "devDependencies": {
     "newman": "6.2.1"
+  },
+  "overrides": {
+    "handlebars": "4.7.10"
   }
 }
