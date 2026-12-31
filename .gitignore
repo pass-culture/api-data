@@ -179,3 +179,11 @@ cython_debug/
 *.crt
 *.cer
 *.key
+
+# Node.js / npm
+node_modules/
+npm-debug.log*
+
+# macOS
+.DS_Store
+
