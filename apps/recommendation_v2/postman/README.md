@@ -8,6 +8,12 @@ This folder holds a Postman collection to exercise the Recommendation API V2, bo
 
 * `api_reco_v2.postman_collection.json` — the shared request collection.
 * `api_reco_v2.postman_environment.json` — a single shared environment holding sample values (`user_id`, `offer_id`, `artist_id`), with `base_url` and `token` left empty.
+* `package.json` / `package-lock.json` — the pinned Newman dependency and its reproducible installation.
+
+Installed dependencies in `node_modules/` are generated and must not be committed.
+From the app root, run `npm ci --prefix postman` to install the pinned version,
+then use `./postman/node_modules/.bin/newman` instead of a globally installed `newman`.
+CI installs dependencies with `npm ci` from this folder.
 
 > ⚠️ `base_url` and `token` are secrets. They are supplied per run: `make postman-run` reads `REMOTE_API_URL` and ``REMOTE_API_TOKEN`` from your `.env.<env>`. The environment you target is selected by `DEPLOY_ENV`.
 
